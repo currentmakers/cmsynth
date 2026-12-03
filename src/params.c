@@ -22,6 +22,9 @@
 // there is a convention (volume, pan, portamento, resonance, cutoff, attack,
 // decay), the rest use undefined controllers.
 const param_def_t param_table[] = {
+        // Engine: subtractive, FM (DX7), hybrid
+        { "engine",          3, PARAM_ENUM,    0.0f,   ENGINE_COUNT - 1, P(engine),     0 },
+
         // Controllers
         { "glide time",      5, PARAM_EXP,     0.001f, 5.0f,     P(glide_s),        0 },
         { "glide",          65, PARAM_ENUM,    0.0f,   1.0f,     P(glide_on),       0 },

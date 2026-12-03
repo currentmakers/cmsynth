@@ -20,6 +20,7 @@ const WAVES3 = ['Tri', 'Rev saw', 'Saw', 'Square', 'Wide', 'Narrow'];
 // type: lin | exp | bip | enum | switch.  fine: 14-bit (MSB on cc, LSB on cc + 32)
 const PARAMS = [
     // Controllers
+    { id: 'engine', name: 'Engine', sec: 'controllers', cc: 3, type: 'enum', options: ['Subtractive', 'FM', 'Hybrid'], def: 0 },
     { id: 'glide_time', name: 'Glide', sec: 'controllers', cc: 5, type: 'exp', min: 0.001, max: 5, def: 0.1, unit: 's' },
     { id: 'mod_mix', name: 'Mod mix', sec: 'controllers', cc: 82, type: 'lin', min: 0, max: 1, def: 0, unit: 'mix' },
     { id: 'osc_mod', name: 'Osc mod', sec: 'controllers', cc: 83, type: 'switch', def: 0 },

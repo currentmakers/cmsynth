@@ -69,6 +69,14 @@ typedef enum {
     WAVE_COUNT
 } osc_wave_t;
 
+// Voice engine, chosen per patch (per channel)
+typedef enum {
+    ENGINE_SUBTRACTIVE = 0, // The Minimoog chain above
+    ENGINE_FM,              // DX7: 6 sine operators, 32 algorithms, no filter (not written yet)
+    ENGINE_HYBRID,          // FM between the three oscillators, into the ladder filter (not written yet)
+    ENGINE_COUNT
+} synth_engine_t;
+
 // Filter keyboard control (the two switches on the Minimoog)
 typedef enum {
     KBD_OFF = 0,
@@ -82,6 +90,8 @@ typedef enum {
 // synth_patch_update() to recalculate the derived fields.
 // Switches and selectors are uint8_t, everything else is float.
 typedef struct {
+    uint8_t engine;                         // synth_engine_t
+
     // Oscillator bank
     uint8_t osc_range[SYNTH_OSCILLATORS];   // osc_range_t
     uint8_t osc_wave[SYNTH_OSCILLATORS];    // osc_wave_t

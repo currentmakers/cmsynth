@@ -85,6 +85,7 @@ typedef struct {
     uint8_t channel;
     uint8_t note;
     uint8_t held;           // Released while the sustain pedal is down
+    uint8_t engine;         // synth_engine_t, latched at note on: an engine change leaves sounding notes alone
     uint32_t age;           // For voice stealing
     float velocity_gain;
     float pitch;            // Current note number (with glide)
@@ -128,6 +129,8 @@ static float pink_b0, pink_b1, pink_b2;
 
 // Default patch: a fat two oscillator bass/lead
 static const synth_patch_t default_patch = {
+        .engine = ENGINE_SUBTRACTIVE,
+
         .osc_range = { RANGE_8, RANGE_8, RANGE_16 },
         .osc_wave = { WAVE_SAW, WAVE_SAW, WAVE_SQUARE },
         .osc_detune = { 0.0f, 0.07f, 0.0f },
@@ -593,6 +596,8 @@ void synth_block_begin(void) {
 void synth_render(synth_mix_t *mix, int part, int parts) {
     memset(mix, 0, sizeof(*mix));
     for (int v = part; v < MAX_VOICES; v += parts) {
+        // Only the subtractive engine exists so far: FM and hybrid voices play
+        // it too until their engines are written (hybrid with no FM = subtractive)
         if (voices[v].active)
             voice_render(&voices[v], patches[voices[v].channel].noise_pink ? noise_pink : noise_white, mix->l, mix->r);
     }
@@ -668,7 +673,7 @@ void synth_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
     channel_state_t *cs = &channels[channel];
     voice_t *v = &voices[voice_allocate(channel, note)];
 
-    if (!v->active || v->channel != channel) {
+    if (!v->active || v->channel != channel || v->engine != p->engine) {
         // Fresh voice: start silent with a clean filter, glide from the channel's last note
         v->loud.level = 0.0f;
         v->loud_out = 0.0f;
@@ -681,6 +686,7 @@ void synth_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
     // Retriggered voices continue from their current level (analog style)
 
     v->channel = channel;
+    v->engine = p->engine;
     v->note = note;
     v->held = 0;
     v->age = ++voice_counter;
