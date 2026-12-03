@@ -27,7 +27,8 @@ CC = dict(engine=3, glide_time=5, volume=7, pan=10, cutoff_fine=13, osc1_range=1
           osc2_detune=18, osc3_range=19, osc3_wave=20, osc3_detune=21, osc3_kbd=22, osc1_level=23, osc2_level=24,
           osc3_level=25, noise_level=26, osc1_on=27, osc2_on=28, osc3_on=29, noise_on=30, noise_pink=31,
           glide=65, emphasis=71, l_attack=73, cutoff=74, l_decay=75, contour=77, kbd=78, l_sustain=79, decay_sw=80,
-          drive=81, mod_mix=82, osc_mod=83, filter_mod=84, f_attack=85, f_decay=86, f_sustain=87)
+          drive=81, mod_mix=82, osc_mod=83, filter_mod=84, f_attack=85, f_decay=86, f_sustain=87,
+          fm_3to1=102, fm_3to2=103, fm_2to1=104)
 RANGE = {'LO': 0, "32'": 1, "16'": 2, "8'": 3, "4'": 4, "2'": 5}
 WAVE = {'tri': 0, 'trisaw': 1, 'saw': 2, 'square': 3, 'wide': 4, 'narrow': 5}
 

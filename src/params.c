@@ -43,6 +43,11 @@ const param_def_t param_table[] = {
         { "osc3 detune",    21, PARAM_BIPOLAR, -7.0f,  7.0f,     P(osc_detune[2]),  1 },
         { "osc3 kbd",       22, PARAM_ENUM,    0.0f,   1.0f,     P(osc3_kbd),       0 },
 
+        // Hybrid engine FM (modulation index)
+        { "fm 3>1",        102, PARAM_LINEAR,  0.0f,   8.0f,     P(fm_3to1),        0 },
+        { "fm 3>2",        103, PARAM_LINEAR,  0.0f,   8.0f,     P(fm_3to2),        0 },
+        { "fm 2>1",        104, PARAM_LINEAR,  0.0f,   8.0f,     P(fm_2to1),        0 },
+
         // Mixer
         { "osc1 level",     23, PARAM_LINEAR,  0.0f,   1.0f,     P(mix_level[0]),   0 },
         { "osc2 level",     24, PARAM_LINEAR,  0.0f,   1.0f,     P(mix_level[1]),   0 },

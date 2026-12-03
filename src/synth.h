@@ -73,7 +73,7 @@ typedef enum {
 typedef enum {
     ENGINE_SUBTRACTIVE = 0, // The Minimoog chain above
     ENGINE_FM,              // DX7: 6 sine operators, 32 algorithms, no filter (not written yet)
-    ENGINE_HYBRID,          // FM between the three oscillators, into the ladder filter (not written yet)
+    ENGINE_HYBRID,          // FM between the three oscillators, into the ladder filter (triangle = sine)
     ENGINE_COUNT
 } synth_engine_t;
 
@@ -97,6 +97,12 @@ typedef struct {
     uint8_t osc_wave[SYNTH_OSCILLATORS];    // osc_wave_t
     float osc_detune[SYNTH_OSCILLATORS];    // Semitones (oscillator 2 and 3)
     uint8_t osc3_kbd;                       // Oscillator 3 keyboard control on/off
+
+    // Hybrid engine: linear through-zero FM, modulation index [0.0 - 8.0]
+    // (frequency deviation = index * modulator frequency)
+    float fm_3to1;
+    float fm_3to2;
+    float fm_2to1;
 
     // Mixer
     float mix_level[SYNTH_OSCILLATORS];     // [0.0 - 1.0]

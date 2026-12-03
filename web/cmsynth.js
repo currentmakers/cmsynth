@@ -25,6 +25,9 @@ const PARAMS = [
     { id: 'mod_mix', name: 'Mod mix', sec: 'controllers', cc: 82, type: 'lin', min: 0, max: 1, def: 0, unit: 'mix' },
     { id: 'osc_mod', name: 'Osc mod', sec: 'controllers', cc: 83, type: 'switch', def: 0 },
     { id: 'filter_mod', name: 'Filter mod', sec: 'controllers', cc: 84, type: 'switch', def: 0 },
+    { id: 'fm_3to1', name: 'FM 3>1', sec: 'controllers', cc: 102, type: 'lin', min: 0, max: 8, def: 0, unit: 'index' },
+    { id: 'fm_3to2', name: 'FM 3>2', sec: 'controllers', cc: 103, type: 'lin', min: 0, max: 8, def: 0, unit: 'index' },
+    { id: 'fm_2to1', name: 'FM 2>1', sec: 'controllers', cc: 104, type: 'lin', min: 0, max: 8, def: 0, unit: 'index' },
 
     // Oscillator bank (laid out three per row: range, detune/blank, waveform)
     { id: 'osc1_range', name: 'Osc 1 range', sec: 'oscillators', cc: 14, type: 'enum', options: RANGES, def: 3 },

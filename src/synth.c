@@ -488,7 +488,117 @@ static inline void phase_skip(float *phase, float dt) {
     *phase = t - (float) (int) t;
 }
 
-static void voice_render(voice_t *v, const float *noise, float *restrict mix_l, float *restrict mix_r) {
+/*----------------------------------------------------------------------------
+ | Hybrid engine: linear through-zero FM between the oscillators
+ |
+ | Per sample, the phase increment of a carrier is its own dt plus
+ | index * dt(modulator) * modulator output, so the modulation index (and the
+ | timbre) stays the same across the keyboard. The increment may go negative
+ | (through zero). The triangle position gives a sine, the classic FM wave.
+ | PolyBLEP uses the instantaneous |increment|, the division is only done
+ | near a discontinuity.
+ ----------------------------------------------------------------------------*/
+
+#define FM_MIN_DT 1e-6f
+
+// sin(2 pi t) for t in [0, 1): fold to a quarter wave, odd Taylor polynomial (error < 4e-6)
+static inline float fast_sin_cycle(float t) {
+    float x = 0.5f - t;             // sin(2 pi t) = sin(2 pi (0.5 - t))
+    if (x > 0.25f)
+        x = 0.5f - x;
+    else if (x < -0.25f)
+        x = -0.5f - x;
+    const float y = 2.0f * PI * x;
+    const float y2 = y * y;
+    return y * (1.0f + y2 * (-1.0f / 6 + y2 * (1.0f / 120 + y2 * (-1.0f / 5040 + y2 * (1.0f / 362880)))));
+}
+
+static inline float poly_blep_d(float t, float dt) {
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1.0f;
+    }
+    if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+static inline float fm_saw(float t, float dt) {
+    return 2.0f * t - 1.0f - poly_blep_d(t, dt);
+}
+
+static inline float fm_pulse(float t, float dt, float pw) {
+    float v = (t < pw ? 1.0f : -1.0f) + poly_blep_d(t, dt);
+    float t2 = t + (1.0f - pw);
+    if (t2 >= 1.0f)
+        t2 -= 1.0f;
+    v -= poly_blep_d(t2, dt);
+    return v - (2.0f * pw - 1.0f);
+}
+
+static inline float fm_wave(uint8_t wave, int osc, float t, float inc) {
+    float dt = fabsf(inc);
+    dt = dt < FM_MIN_DT ? FM_MIN_DT : (dt > 0.5f ? 0.5f : dt);
+    switch (wave) {
+    case WAVE_TRIANGLE:
+        return fast_sin_cycle(t);
+    case WAVE_TRI_SAW:
+        if (osc == 2)
+            return -fm_saw(t, dt);
+        return 0.5f * (osc_triangle(t) + fm_saw(t, dt));
+    case WAVE_SAW:
+        return fm_saw(t, dt);
+    case WAVE_SQUARE:
+        return fm_pulse(t, dt, PW_SQUARE);
+    case WAVE_WIDE_PULSE:
+        return fm_pulse(t, dt, PW_WIDE);
+    case WAVE_NARROW_PULSE:
+        return fm_pulse(t, dt, PW_NARROW);
+    default:
+        return 0.0f;
+    }
+}
+
+static inline float fm_wrap(float t) {
+    if (t >= 1.0f || t < 0.0f)
+        t -= floorf(t);
+    return t;
+}
+
+// Add one control step of the three FM coupled oscillators into buf
+static void hybrid_osc_render(float *buf, const synth_patch_t *p, voice_t *v) {
+    float t1 = v->phase[0], t2 = v->phase[1], t3 = v->phase[2];
+    const float dt1 = v->dt[0], dt2 = v->dt[1], dt3 = v->dt[2];
+    const float g1 = p->mix_gain[0], g2 = p->mix_gain[1], g3 = p->mix_gain[2];
+    const float k31 = p->fm_3to1 * dt3, k32 = p->fm_3to2 * dt3, k21 = p->fm_2to1 * dt2;
+    const uint8_t w1 = p->osc_wave[0], w2 = p->osc_wave[1], w3 = p->osc_wave[2];
+
+    for (int j = 0; j < SYNTH_CONTROL_RATE; j++) {
+        const float m3 = fm_wave(w3, 2, t3, dt3);
+        const float inc2 = dt2 + k32 * m3;
+        const float m2 = fm_wave(w2, 1, t2, inc2);
+        const float inc1 = dt1 + k31 * m3 + k21 * m2;
+        const float m1 = fm_wave(w1, 0, t1, inc1);
+
+        buf[j] += g1 * m1 + g2 * m2 + g3 * m3;
+
+        t3 += dt3;
+        if (t3 >= 1.0f)
+            t3 -= 1.0f;
+        t2 = fm_wrap(t2 + inc2);
+        t1 = fm_wrap(t1 + inc1);
+    }
+
+    v->phase[0] = t1;
+    v->phase[1] = t2;
+    v->phase[2] = t3;
+}
+
+// hybrid is a constant at both call sites, so the subtractive path is compiled as before
+static inline __attribute__((always_inline)) void voice_render(voice_t *v, const float *noise, float *restrict mix_l,
+        float *restrict mix_r, const int hybrid) {
     const synth_patch_t *p = &patches[v->channel];
     const channel_state_t *cs = &channels[v->channel];
 
@@ -515,7 +625,9 @@ static void voice_render(voice_t *v, const float *noise, float *restrict mix_l, 
                 m[j] = 0.0f;
         }
 
-        for (int o = 0; o < SYNTH_OSCILLATORS; o++) {
+        if (hybrid) {
+            hybrid_osc_render(m, p, v);
+        } else for (int o = 0; o < SYNTH_OSCILLATORS; o++) {
             if (p->mix_gain[o] != 0.0f)
                 osc_render(m, p->mix_gain[o], p->osc_wave[o], o, &v->phase[o], v->dt[o], v->inv_dt[o]);
             else
@@ -596,10 +708,15 @@ void synth_block_begin(void) {
 void synth_render(synth_mix_t *mix, int part, int parts) {
     memset(mix, 0, sizeof(*mix));
     for (int v = part; v < MAX_VOICES; v += parts) {
-        // Only the subtractive engine exists so far: FM and hybrid voices play
-        // it too until their engines are written (hybrid with no FM = subtractive)
-        if (voices[v].active)
-            voice_render(&voices[v], patches[voices[v].channel].noise_pink ? noise_pink : noise_white, mix->l, mix->r);
+        // The engine is latched per voice. FM (DX7) voices play the subtractive
+        // engine until that engine is written.
+        if (!voices[v].active)
+            continue;
+        const float *noise = patches[voices[v].channel].noise_pink ? noise_pink : noise_white;
+        if (voices[v].engine == ENGINE_HYBRID)
+            voice_render(&voices[v], noise, mix->l, mix->r, 1);
+        else
+            voice_render(&voices[v], noise, mix->l, mix->r, 0);
     }
 }
 
@@ -795,7 +912,7 @@ void synth_benchmark(uint32_t (*cycles)(void)) {
     for (int i = 0; i < loops; i++) {
         memset(mix_l, 0, sizeof(mix_l));
         memset(mix_r, 0, sizeof(mix_r));
-        voice_render(v, noise, mix_l, mix_r);
+        voice_render(v, noise, mix_l, mix_r, 0);
         v->active = 1;
     }
     t = cycles() - t;
