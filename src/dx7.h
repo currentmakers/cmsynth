@@ -27,6 +27,8 @@
 #define DX7_BANK_VOICES    32
 #define DX7_BANK_SYX_LEN   4104  // F0 43 0n 09 20 00 + 4096 + sum + F7
 #define DX7_VOICE_SYX_LEN  163   // F0 43 0n 00 01 1B + 155 + sum + F7
+#define DX7_OP_PARAMS      21    // parameters per operator
+#define DX7_PARAMS         155   // voice parameters 0-154 (155, op on/off, not kept)
 
 typedef struct {
     uint8_t rate[4];      // EG rate 1-4, 0-99
@@ -84,5 +86,14 @@ uint8_t dx7_checksum(const uint8_t *data, size_t len);
 // The voices are filled even on DX7_ERR_CHECKSUM.
 dx7_status_t dx7_parse_syx(const uint8_t *syx, size_t len,
                            dx7_voice_t *voices, int max, int *count);
+
+// Single parameter access by DX7 parameter number (as in the parameter
+// change SysEx F0 43 1n 0g pp vv F7: number = g * 128 + pp). 0-125 are the
+// operators, 21 each with OP6 first, 126-144 pitch EG to transpose,
+// 145-154 the name. Set clamps to the range and returns the stored value,
+// both return -1 for an unknown number.
+int dx7_param_set(dx7_voice_t *v, int num, uint8_t value);
+int dx7_param_get(const dx7_voice_t *v, int num);
+uint8_t dx7_param_max(int num);
 
 #endif /* DX7_H_ */

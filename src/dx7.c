@@ -157,3 +157,53 @@ dx7_status_t dx7_parse_syx(const uint8_t *s, size_t len,
     }
     return dx7_checksum(d, n) == (s[n + 6] & 0x7f) ? DX7_OK : DX7_ERR_CHECKSUM;
 }
+
+// Parameter numbers as in the DX7 parameter change SysEx: 0-125 are the
+// operators (21 each, OP6 first, in dx7_op_t field order), 126-144 the
+// voice fields from pitch_rate[0] to transpose, 145-154 the name.
+static const uint8_t op_max[DX7_OP_PARAMS] = {
+        99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 3, 3, 7, 3, 7, 99, 1, 31, 99, 14
+};
+static const uint8_t voice_max[19] = {
+        99, 99, 99, 99, 99, 99, 99, 99, 31, 7, 1, 99, 99, 99, 99, 1, 5, 7, 48
+};
+
+static uint8_t* param_ptr(dx7_voice_t *v, int num, uint8_t *max) {
+    if (num < 0 || num >= DX7_PARAMS)
+        return NULL;
+    if (num < DX7_OPS * DX7_OP_PARAMS) {
+        *max = op_max[num % DX7_OP_PARAMS];
+        return (uint8_t*) &v->op[DX7_OPS - 1 - num / DX7_OP_PARAMS] + num % DX7_OP_PARAMS;
+    }
+    num -= DX7_OPS * DX7_OP_PARAMS;
+    if (num < 19) {
+        *max = voice_max[num];
+        return &v->pitch_rate[0] + num;
+    }
+    *max = 127;
+    return (uint8_t*) &v->name[num - 19];
+}
+
+uint8_t dx7_param_max(int num) {
+    dx7_voice_t v;
+    uint8_t max = 0;
+    param_ptr(&v, num, &max);
+    return max;
+}
+
+int dx7_param_set(dx7_voice_t *v, int num, uint8_t value) {
+    uint8_t max;
+    uint8_t *p = param_ptr(v, num, &max);
+    if (p == NULL)
+        return -1;
+    if (num >= DX7_PARAMS - DX7_NAME_LEN && value < 32)
+        value = ' ';
+    *p = value > max ? max : value;
+    return *p;
+}
+
+int dx7_param_get(const dx7_voice_t *v, int num) {
+    uint8_t max;
+    const uint8_t *p = param_ptr((dx7_voice_t*) v, num, &max);
+    return p ? *p : -1;
+}

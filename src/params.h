@@ -46,6 +46,16 @@ const param_def_t* param_set_cc(uint8_t channel, uint8_t cc, uint8_t value);
 // Read a channel's parameter back as a 7-bit CC value
 uint8_t param_get_cc(uint8_t channel, const param_def_t *param);
 
+// FM engine CCs (CC 9 operator select, 88-95 voice/LFO, 105-119 selected
+// operator): edit the channel's DX7 voice. Returns the name or NULL if the
+// CC is not an FM CC; *op gets the operator (1-6, 0 for voice parameters)
+// and *dx7_value the stored value in DX7 units.
+const char* param_set_fm_cc(uint8_t channel, uint8_t cc, uint8_t value, int *op, int *dx7_value);
+
+// Set one DX7 voice parameter (DX7 parameter number 0-154, DX7 units) of a
+// channel and re-derive its FM patch. Returns the stored value or -1.
+int param_set_dx7(uint8_t channel, int num, uint8_t value);
+
 extern const param_def_t param_table[];
 extern const size_t param_count;
 

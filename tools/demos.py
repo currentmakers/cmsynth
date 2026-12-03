@@ -29,6 +29,12 @@ CC = dict(engine=3, glide_time=5, volume=7, pan=10, cutoff_fine=13, osc1_range=1
           glide=65, emphasis=71, l_attack=73, cutoff=74, l_decay=75, contour=77, kbd=78, l_sustain=79, decay_sw=80,
           drive=81, mod_mix=82, osc_mod=83, filter_mod=84, f_attack=85, f_decay=86, f_sustain=87,
           fm_3to1=102, fm_3to2=103, fm_2to1=104)
+# FM engine (DX7 voice) CCs, scaled 0-127 onto the DX7 range; fm_op_select
+# picks the operator (OP1-6) that the op_* CCs edit
+FM_CC = dict(fm_op_select=9, fm_algorithm=88, fm_feedback=89, fm_lfo_speed=90, fm_lfo_delay=91, fm_lfo_pmd=92,
+             fm_lfo_amd=93, fm_lfo_wave=94, fm_lfo_pms=95, op_level=105, op_coarse=106, op_fine=107, op_detune=108,
+             op_mode=109, op_rate1=110, op_rate2=111, op_rate3=112, op_rate4=113, op_level1=114, op_level2=115,
+             op_level3=116, op_level4=117, op_vel_sens=118, op_ams=119)
 RANGE = {'LO': 0, "32'": 1, "16'": 2, "8'": 3, "4'": 4, "2'": 5}
 WAVE = {'tri': 0, 'trisaw': 1, 'saw': 2, 'square': 3, 'wide': 4, 'narrow': 5}
 

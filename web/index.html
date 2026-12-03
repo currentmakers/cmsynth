@@ -31,6 +31,9 @@
     <button id="btn-save" title="Download this channel's patch">Save</button>
     <button id="btn-load" title="Load a patch into this channel">Load</button>
     <input id="file-load" type="file" accept=".json,application/json" hidden>
+    <button id="btn-syx" title="Send a DX7 .syx file (single voice or 32 voice bank) to this channel">DX7 .syx</button>
+    <input id="file-syx" type="file" accept=".syx" hidden>
+    <select id="bank-voice" title="DX7 bank voice (program change)" hidden></select>
   </div>
 </header>
 
@@ -44,6 +47,19 @@
       <div class="section" id="sec-mixer"><h2>Mixer</h2><div class="grid"></div></div>
       <div class="section" id="sec-modifiers"><h2>Modifiers</h2><div class="grid"></div></div>
       <div class="section" id="sec-output"><h2>Output</h2><div class="grid"></div></div>
+    </section>
+
+    <section class="panel fm-panel" id="fm-panel">
+      <div class="section" id="sec-fm"><h2>FM voice (DX7)</h2><div class="grid"></div></div>
+      <div class="section" id="sec-fmop"><h2>FM operator</h2>
+        <div class="op-tabs" id="op-tabs" role="tablist" aria-label="Operator"></div>
+        <div id="sec-op1" class="op-page"><div class="grid"></div></div>
+        <div id="sec-op2" class="op-page" hidden><div class="grid"></div></div>
+        <div id="sec-op3" class="op-page" hidden><div class="grid"></div></div>
+        <div id="sec-op4" class="op-page" hidden><div class="grid"></div></div>
+        <div id="sec-op5" class="op-page" hidden><div class="grid"></div></div>
+        <div id="sec-op6" class="op-page" hidden><div class="grid"></div></div>
+      </div>
     </section>
 
     <section class="keybed">

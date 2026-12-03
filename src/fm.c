@@ -244,7 +244,7 @@ static float lfo_hz(uint8_t s) {
     return 10.45f + u * (0.835f + 0.00801f * u);
 }
 
-void fm_patch_update(fm_patch_t *fp, const dx7_voice_t *dv) {
+static void patch_calc(fm_patch_t *fp, const dx7_voice_t *dv) {
     for (int i = 0; i < DX7_OPS; i++) {
         const dx7_op_t *d = &dv->op[i];
         fm_op_patch_t *o = &fp->op[i];
@@ -290,6 +290,19 @@ void fm_patch_update(fm_patch_t *fp, const dx7_voice_t *dv) {
     fp->lfo_sync = dv->lfo_key_sync;
     fp->osc_sync = dv->osc_key_sync;
     fp->transpose = (float) dv->transpose - 24.0f;
+}
+
+// Only a real change bumps ver, which makes the playing voices re-derive
+// their note dependent values (CC edits on held notes)
+void fm_patch_update(fm_patch_t *fp, const dx7_voice_t *dv) {
+    fm_patch_t n;
+    memset(&n, 0, sizeof(n));
+    patch_calc(&n, dv);
+    n.ver = fp->ver;
+    if (memcmp(&n, fp, sizeof(n)) != 0) {
+        n.ver++;
+        *fp = n;
+    }
 }
 
 /*----------------------------------------------------------------------------
@@ -351,13 +364,10 @@ static float eg_target(const fm_op_patch_t *o, float base, int seg) {
     return t < EG_MIN ? EG_MIN : t;
 }
 
-void fm_note_on(fm_voice_t *v, const fm_patch_t *fp, fm_lfo_t *lfo, uint8_t note, uint8_t velocity, int fresh) {
-    v->note = (float) note + fp->transpose;
+// The per note values that depend on the patch: level, detune, rate scaling
+static void voice_calc(fm_voice_t *v, const fm_patch_t *fp) {
     int key = (int) v->note;
-    float vel = (float) (velocity ? velocity : 1);
-    int vi = (velocity ? velocity - 1 : 0) / 6;
-    vi = vi > 20 ? 20 : vi;
-    vel = vel_tab[vi] + (vel_tab[vi + 1] - vel_tab[vi]) * (vel - (float) (vi * 6 + 1)) * (1.0f / 6.0f);
+    float vel = v->vel;
     // Detune depends on the key: 6.8 cents at A4 for detune 7, more below, less above
     float dk = (float) key - 69.0f;
     float det_cents = exp2f(-0.0383f + dk * (-0.03366f - 0.0000788f * dk));
@@ -373,6 +383,20 @@ void fm_note_on(fm_voice_t *v, const fm_patch_t *fp, fm_lfo_t *lfo, uint8_t note
         v->detmul[i] = o->det != 0.0f ? exp2f(o->det * det_cents * (1.0f / 1200.0f)) : 1.0f;
         v->base[i] = u * 0.125f;
         v->qd[i] = (uint8_t) ((o->rs * kr) >> 3);
+    }
+    v->ver = fp->ver;
+}
+
+void fm_note_on(fm_voice_t *v, const fm_patch_t *fp, fm_lfo_t *lfo, uint8_t note, uint8_t velocity, int fresh) {
+    v->note = (float) note + fp->transpose;
+    float vel = (float) (velocity ? velocity : 1);
+    int vi = (velocity ? velocity - 1 : 0) / 6;
+    vi = vi > 20 ? 20 : vi;
+    v->vel = vel_tab[vi] + (vel_tab[vi + 1] - vel_tab[vi]) * (vel - (float) (vi * 6 + 1)) * (1.0f / 6.0f);
+    voice_calc(v, fp);
+
+    for (int i = 0; i < DX7_OPS; i++) {
+        const fm_op_patch_t *o = &fp->op[i];
         v->stage[i] = 0;
         if (fresh) {
             v->level[i] = eg_target(o, v->base[i], 3);
@@ -627,6 +651,17 @@ int fm_render(fm_voice_t *v, const fm_patch_t *fp, const fm_lfo_t *lfo, float be
     float car[N];
     float out[DX7_OPS][N];
     float g1[DX7_OPS];
+
+    if (v->ver != fp->ver) {
+        // The patch was edited while the note plays: a sustaining operator
+        // moves to its new level at rate 3
+        float base[DX7_OPS];
+        memcpy(base, v->base, sizeof(base));
+        voice_calc(v, fp);
+        for (int i = 0; i < DX7_OPS; i++)
+            if (v->stage[i] == 3 && v->base[i] != base[i])
+                v->stage[i] = 2;
+    }
 
     for (int c = 0; c < STEPS; c++) {
         fm_control(v, fp, lfo, bend_semi, mod_wheel, released, g1);

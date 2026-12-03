@@ -53,6 +53,8 @@ static uint8_t mod_wheel_msb[SYNTH_CHANNELS];
 //    which switches to the FM engine
 //  - 32 voice bulk dump (F0 43 0n 09 20 00 ...): kept as the voice bank
 //    (packed, 4 KB) and voice 1 is loaded into channel n+1
+//  - parameter change (F0 43 1n 0g pp vv F7): DX7 voice parameter
+//    g * 128 + pp of channel n+1 set to vv (DX7 units)
 //  - program change p on a channel with the FM engine loads bank voice
 //    p % 32 (ignored until a bank has arrived)
 // Messages with a wrong checksum are dropped, longer ones are ignored.
@@ -71,6 +73,14 @@ static void midi_load_bank_voice(uint8_t channel, uint8_t program) {
 
 static void midi_sysex_done(void) {
     const uint8_t *s = sysex_buf;
+    if (sysex_len == 7 && s[1] == 0x43 && (s[2] & 0xF0) == 0x10 && (s[3] & 0x7C) == 0) {
+        uint8_t channel = s[2] & 0x0F;
+        int num = (s[3] << 7) | s[4];
+        int v = param_set_dx7(channel, num, s[5]);
+        LOG("Ch %2d DX7 param %d = %d\n", channel + 1, num, v);
+        (void) v;
+        return;
+    }
     dx7_voice_t v;
     int count;
     // Only the header and the checksum: a bank is unpacked one voice at a time
@@ -149,8 +159,16 @@ static void midi_control_change(uint8_t channel, uint8_t cc, uint8_t value) {
     }
 
     const param_def_t *param = param_set_cc(channel, cc, value);
+    int op, v;
+    (void) op; (void) v;
+    const char *fm_name;
     if (param) {
         LOG("Ch %2d CC %3d = %3d -> %s\n", channel + 1, cc, value, param->name);
+    } else if ((fm_name = param_set_fm_cc(channel, cc, value, &op, &v)) != NULL) {
+        if (op)
+            LOG("Ch %2d CC %3d = %3d -> OP%d %s %d\n", channel + 1, cc, value, op, fm_name, v);
+        else
+            LOG("Ch %2d CC %3d = %3d -> %s %d\n", channel + 1, cc, value, fm_name, v);
     } else {
         LOG("Ch %2d CC %3d = %3d (unmapped)\n", channel + 1, cc, value);
     }

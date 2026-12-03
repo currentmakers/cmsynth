@@ -201,6 +201,11 @@ button:focus-visible, select:focus-visible, .knob:focus-visible, .rocker:focus-v
 #sec-mixer .grid { grid-template-columns: 64px 52px; }
 #sec-modifiers .grid { grid-template-columns: repeat(3, 64px); }
 #sec-output .grid { grid-template-columns: 64px; }
+#sec-fm .grid { grid-template-columns: repeat(8, 64px); }
+.op-page .grid { grid-template-columns: repeat(8, 64px); }
+.fm-panel { border-top: 1px solid var(--panel-line); }
+.op-tabs { display: flex; justify-content: center; gap: 4px; margin-bottom: 8px; }
+.op-tabs button[aria-selected="true"] { background: var(--label); color: var(--panel); }
 
 .sublabel {
     grid-column: 1 / -1;

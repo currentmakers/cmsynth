@@ -76,8 +76,59 @@ const PARAMS = [
     { id: 'decay_sw', name: 'Decay', sec: 'perf', cc: 80, type: 'switch', def: 1 },
 ];
 
-const PARAM_BY_ID = Object.fromEntries(PARAMS.filter(p => p.cc !== undefined).map(p => [p.id, p]));
-const CONTROLS = PARAMS.filter(p => p.cc !== undefined);
+// FM engine (DX7 voice). These are sent as DX7 parameter change SysEx
+// (F0 43 1n 0g pp vv F7, parameter number dx7 = g * 128 + pp) in DX7 units.
+// The firmware also takes CCs for most of them (CC 9 operator select,
+// 88-95, 105-119), which suit hardware controllers better.
+const CURVES = ['-Lin', '-Exp', '+Exp', '+Lin'];
+const dx7 = (id, name, sec, num, max, def, extra) => ({ id, name, sec, dx7: num, type: 'int', min: 0, max, def, ...extra });
+const ALG = n => n + 1;
+PARAMS.push(
+    { label: 'Voice', sec: 'fm' },
+    dx7('fm_alg', 'Algorithm', 'fm', 134, 31, 0, { fmt: ALG }),
+    dx7('fm_fb', 'Feedback', 'fm', 135, 7, 0),
+    dx7('fm_transpose', 'Transpose', 'fm', 144, 48, 24, { fmt: v => (v >= 24 ? '+' : '') + (v - 24) }),
+    dx7('fm_osc_sync', 'Osc sync', 'fm', 136, 1, 1, { type: 'switch' }),
+    { label: 'LFO', sec: 'fm' },
+    dx7('fm_lfo_speed', 'Speed', 'fm', 137, 99, 35),
+    dx7('fm_lfo_delay', 'Delay', 'fm', 138, 99, 0),
+    dx7('fm_lfo_wave', 'Wave', 'fm', 142, 5, 0, { type: 'enum', options: ['Tri', 'Saw dn', 'Saw up', 'Square', 'Sine', 'S/H'] }),
+    dx7('fm_lfo_sync', 'Key sync', 'fm', 141, 1, 0, { type: 'switch' }),
+    dx7('fm_lfo_pmd', 'PMD', 'fm', 139, 99, 0),
+    dx7('fm_lfo_amd', 'AMD', 'fm', 140, 99, 0),
+    dx7('fm_lfo_pms', 'PMS', 'fm', 143, 7, 0),
+    { blank: true, sec: 'fm' },
+    { label: 'Pitch EG', sec: 'fm' },
+    ...[1, 2, 3, 4].map(i => dx7(`fm_pr${i}`, `Rate ${i}`, 'fm', 125 + i, 99, 99)),
+    ...[1, 2, 3, 4].map(i => dx7(`fm_pl${i}`, `Level ${i}`, 'fm', 129 + i, 99, 50)),
+);
+// Six operators, 21 parameters each in DX7 order (OP6 = parameters 0-20)
+for (let op = 1; op <= 6; op++) {
+    const b = (6 - op) * 21, sec = `op${op}`, o = (k, name, rel, max, def, extra) => dx7(`op${op}_${k}`, name, sec, b + rel, max, def, extra);
+    PARAMS.push(
+        o('level', 'Output', 16, 99, op === 1 ? 99 : 0),
+        o('mode', 'Mode', 17, 1, 0, { type: 'enum', options: ['Ratio', 'Fixed'] }),
+        o('coarse', 'Coarse', 18, 31, 1),
+        o('fine', 'Fine', 19, 99, 0),
+        o('detune', 'Detune', 20, 14, 7, { fmt: v => (v >= 7 ? '+' : '') + (v - 7) }),
+        o('vel', 'Vel sens', 15, 7, 0),
+        o('ams', 'AMS', 14, 3, 0),
+        ...[1, 2, 3, 4].map(i => o(`r${i}`, `Rate ${i}`, i - 1, 99, 99)),
+        ...[1, 2, 3, 4].map(i => o(`l${i}`, `Level ${i}`, i + 3, 99, i < 4 ? 99 : 0)),
+        o('bp', 'Break pt', 8, 99, 39, { fmt: v => ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#'][v % 12] + (Math.floor((v + 9) / 12) - 1) }),
+        o('ld', 'L depth', 9, 99, 0),
+        o('rd', 'R depth', 10, 99, 0),
+        o('rs', 'Rate scl', 13, 7, 0),
+        o('lc', 'L curve', 11, 3, 0, { type: 'enum', options: CURVES }),
+        o('rc', 'R curve', 12, 3, 0, { type: 'enum', options: CURVES }),
+    );
+}
+for (const p of PARAMS)   // switches and enums among the DX7 parameters
+    if (p.dx7 !== undefined && p.type === 'enum')
+        p.max = p.options.length - 1;
+
+const PARAM_BY_ID = Object.fromEntries(PARAMS.filter(p => p.cc !== undefined || p.dx7 !== undefined).map(p => [p.id, p]));
+const CONTROLS = PARAMS.filter(p => p.cc !== undefined || p.dx7 !== undefined);
 
 // Knob position [0, 1] <-> value
 function posToValue(p, pos) {
@@ -92,6 +143,8 @@ function posToValue(p, pos) {
         return Math.min(p.options.length - 1, Math.round(pos * (p.options.length - 1)));
     case 'switch':
         return pos >= 0.5 ? 1 : 0;
+    case 'int':
+        return Math.round(p.min + pos * (p.max - p.min));
     }
 }
 
@@ -99,6 +152,7 @@ function valueToPos(p, v) {
     switch (p.type) {
     case 'lin':
     case 'bip':
+    case 'int':
         return (v - p.min) / (p.max - p.min);
     case 'exp':
         return Math.log(v / p.min) / Math.log(p.max / p.min);
@@ -151,6 +205,8 @@ function midiToValue(p, msb, lsb) {
 }
 
 function formatValue(p, v) {
+    if (p.type === 'int')
+        return p.fmt ? String(p.fmt(v)) : String(v);
     switch (p.unit) {
     case 's':
         return v < 1 ? `${Math.round(v * 1000)} ms` : `${v.toFixed(2)} s`;
@@ -220,10 +276,16 @@ function send(bytes) {
 }
 
 function sendParam(ch, p, v) {
+    if (p.dx7 !== undefined)
+        return sendDx7(ch, p.dx7, v);
     const m = valueToMidi(p, v);
     send([0xb0 | ch, p.cc, m.msb]);
     if (m.lsb !== undefined)
         send([0xb0 | ch, p.cc + 32, m.lsb]);
+}
+
+function sendDx7(ch, num, v) {
+    send([0xf0, 0x43, 0x10 | ch, num >> 7, num & 0x7f, v & 0x7f, 0xf7]);
 }
 
 function sendPatch(ch) {
@@ -341,7 +403,7 @@ async function initMidi() {
         return;
     }
     try {
-        midiAccess = await navigator.requestMIDIAccess();
+        midiAccess = await navigator.requestMIDIAccess({ sysex: true });
     } catch (e) {
         document.getElementById('midi-status').title = 'MIDI access refused';
         return;
@@ -407,7 +469,7 @@ function makeKnob(p) {
         knob.setAttribute('aria-valuetext', formatValue(p, v));
     };
 
-    const steps = p.type === 'enum' ? p.options.length - 1 : 0;
+    const steps = p.type === 'enum' ? p.options.length - 1 : p.type === 'int' && p.max <= 31 ? p.max : 0;
     const nudge = (delta) => {
         if (steps)
             changeParam(p, Math.max(0, Math.min(steps, patches[channel][p.id] + Math.sign(delta))));
@@ -504,6 +566,48 @@ function buildPanel() {
         widgets[p.id] = w;
         grid.appendChild(w.el);
     }
+}
+
+// DX7 voices: 155 bytes in parameter number order (as a single voice dump)
+let dx7Bank = [];
+
+function dx7Name(v) {
+    return String.fromCharCode(...v.slice(145, 155)).trim();
+}
+
+function unpackDx7(p) {
+    const v = new Uint8Array(155);
+    for (let n = 0; n < 6; n++) {
+        const o = p.subarray(17 * n), b = 21 * n;
+        for (let i = 0; i < 11; i++)
+            v[b + i] = o[i];
+        v[b + 11] = o[11] & 3; v[b + 12] = (o[11] >> 2) & 3;
+        v[b + 13] = o[12] & 7; v[b + 20] = (o[12] >> 3) & 15;
+        v[b + 14] = o[13] & 3; v[b + 15] = (o[13] >> 2) & 7;
+        v[b + 16] = o[14];
+        v[b + 17] = o[15] & 1; v[b + 18] = (o[15] >> 1) & 31;
+        v[b + 19] = o[16];
+    }
+    for (let i = 0; i < 8; i++)
+        v[126 + i] = p[102 + i];
+    v[134] = p[110] & 31;
+    v[135] = p[111] & 7; v[136] = (p[111] >> 3) & 1;
+    for (let i = 0; i < 4; i++)
+        v[137 + i] = p[112 + i];
+    v[141] = p[116] & 1; v[142] = (p[116] >> 1) & 7; v[143] = (p[116] >> 4) & 7;
+    for (let i = 0; i < 11; i++)
+        v[144 + i] = p[117 + i];
+    return v;
+}
+
+// Show a voice the synth has just received (no need to send it again)
+function loadDx7Voice(v) {
+    for (const p of CONTROLS)
+        if (p.dx7 !== undefined)
+            patches[channel][p.id] = Math.min(p.max, v[p.dx7] & 0x7f);
+    patches[channel].engine = 1;   // A voice dump switches the channel to FM
+    showPatch();
+    savePatches();
 }
 
 function showPatch() {
@@ -739,6 +843,55 @@ function setupActions() {
         a.click();
         URL.revokeObjectURL(a.href);
     });
+    // FM operator tabs
+    const tabs = document.getElementById('op-tabs');
+    for (let op = 1; op <= 6; op++) {
+        const b = document.createElement('button');
+        b.textContent = `OP${op}`;
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', op === 1 ? 'true' : 'false');
+        b.addEventListener('click', () => {
+            [...tabs.children].forEach((t, i) => t.setAttribute('aria-selected', i === op - 1 ? 'true' : 'false'));
+            document.querySelectorAll('.op-page').forEach(pg => pg.hidden = pg.id !== `sec-op${op}`);
+        });
+        tabs.appendChild(b);
+    }
+
+    // DX7 .syx: a single voice (163 bytes) or a 32 voice bank (4104 bytes),
+    // sent to this channel (the channel nibble is rewritten)
+    const syx = document.getElementById('file-syx');
+    const bankSel = document.getElementById('bank-voice');
+    document.getElementById('btn-syx').addEventListener('click', () => syx.click());
+    syx.addEventListener('change', async () => {
+        if (!syx.files[0])
+            return;
+        const d = new Uint8Array(await syx.files[0].arrayBuffer());
+        syx.value = '';
+        const single = d.length === 163 && d[3] === 0 && d[4] === 1 && d[5] === 0x1b;
+        const bank = d.length === 4104 && d[3] === 9 && d[4] === 0x20 && d[5] === 0;
+        if (d[0] !== 0xf0 || d[1] !== 0x43 || d[d.length - 1] !== 0xf7 || !(single || bank)) {
+            alert('Not a DX7 single voice or 32 voice bank .syx file');
+            return;
+        }
+        d[2] = (d[2] & 0xf0) | channel;
+        send(d);
+        if (single) {
+            loadDx7Voice(d.subarray(6, 6 + 155));
+            bankSel.hidden = true;
+        } else {
+            dx7Bank = Array.from({ length: 32 }, (_, i) => unpackDx7(d.subarray(6 + 128 * i, 6 + 128 * (i + 1))));
+            bankSel.innerHTML = '';
+            dx7Bank.forEach((v, i) => bankSel.add(new Option(`${i + 1} ${dx7Name(v)}`, i)));
+            bankSel.hidden = false;
+            loadDx7Voice(dx7Bank[0]);
+        }
+    });
+    bankSel.addEventListener('change', () => {
+        const i = +bankSel.value;
+        send([0xc0 | channel, i]);
+        loadDx7Voice(dx7Bank[i]);
+    });
+
     const file = document.getElementById('file-load');
     document.getElementById('btn-load').addEventListener('click', () => file.click());
     file.addEventListener('change', async () => {

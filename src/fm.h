@@ -53,6 +53,7 @@ typedef struct {
     float amd;              // AMD / 60 (AM exponent at full LFO and sensitivity 1)
     float pms;              // Semitones at full pitch modulation
     float transpose;        // Semitones
+    uint16_t ver;           // Bumped by fm_patch_update when anything changed
 } fm_patch_t;
 
 // One LFO per channel, as the DX7 has one per instrument
@@ -81,6 +82,8 @@ typedef struct {
     float pitch;            // Pitch EG, semitones
     float fb[2];            // The last two outputs of the feedback operator
     float note;             // Note with transpose
+    float vel;              // Velocity curve value for this note
+    uint16_t ver;           // fm_patch_t.ver the values above were derived from
 } fm_voice_t;
 
 void fm_init(void);

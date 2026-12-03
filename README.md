@@ -16,8 +16,12 @@ Wiki: https://stm32world.com/wiki/Polyphonic_MIDI_Synthesizer
 - 16 MIDI channels, each with its own complete patch, sharing the voices
   (8 on the STM32F407, 32 on the RP2354 with both cores at 320 MHz, 32 on
   the STM32H723 at 550 MHz).
+- Three engines per channel (CC 3): subtractive (above), FM (a full DX7:
+  6 operators, 32 algorithms, DX7 voice and bank SysEx) and hybrid (FM
+  between the three oscillators, through the ladder filter).
 - Every panel control is a MIDI CC, with 14 bit resolution for cutoff and
-  detune.
+  detune. The FM engine has its own CCs (see below) and takes the DX7's
+  parameter change SysEx for all 155 voice parameters.
 - A web panel and keyboard that talks to the synth with Web MIDI.
 
 ![Voice signal chain](docs/diagrams/cmsynth_voice.png)
@@ -69,6 +73,34 @@ Each target shows up with its MCU in the USB name (manufacturer
 port is named after the product; `aplaymidi -p cmsynth` and the web panel
 find all of them.
 
+
+## FM engine control
+
+A DX7 single voice dump (`F0 43 0n 00 01 1B ...`) loads into channel n+1 and
+switches it to FM; a 32 voice bank (`F0 43 0n 09 20 00 ...`) is kept and its
+voice 1 loaded, and program change on an FM channel picks a bank voice. The
+voice can then be edited per channel, in DX7 units:
+
+- DX7 parameter change SysEx `F0 43 1n 0g pp vv F7`: parameter `g * 128 + pp`
+  (0-125 operators, 21 each with OP6 first, 126-144 pitch EG to transpose,
+  145-154 name) of channel n+1 set to `vv`. The web panel uses this.
+- CCs, scaled from 0-127 onto the DX7 range (they edit the DX7 voice whatever
+  the channel's engine is, and act on held notes):
+
+| CC | Parameter | CC | Parameter (operator chosen by CC 9) |
+|----|-----------|----|-----------|
+| 9 | Operator select, OP1-6 | 105 | Output level 0-99 |
+| 88 | Algorithm 1-32 | 106 | Coarse 0-31 |
+| 89 | Feedback 0-7 | 107 | Fine 0-99 |
+| 90 | LFO speed 0-99 | 108 | Detune -7..+7 |
+| 91 | LFO delay 0-99 | 109 | Mode: ratio / fixed |
+| 92 | LFO pitch mod depth 0-99 | 110-113 | EG rate 1-4 |
+| 93 | LFO amp mod depth 0-99 | 114-117 | EG level 1-4 |
+| 94 | LFO wave (tri, saw down, saw up, square, sine, S/H) | 118 | Velocity sensitivity 0-7 |
+| 95 | LFO pitch mod sensitivity 0-7 | 119 | Amp mod sensitivity 0-3 |
+
+Keyboard level and rate scaling, the pitch EG, transpose and the key syncs
+are SysEx only.
 
 ## Getting the source
 
@@ -162,6 +194,11 @@ If the Synth dropdown stays on "No MIDI output":
   buttons, sustain, pitch bend and mod wheel.
 - "Keyboard in" forwards a hardware MIDI keyboard to the selected channel.
 - Save/Load store a channel's patch as JSON.
+- The FM row edits the channel's DX7 voice (operator tabs OP1-6, LFO, pitch
+  EG). "DX7 .syx" sends a single voice or a 32 voice bank file to the
+  selected channel and shows the voice; after a bank a voice list appears
+  that selects voices by program change. The browser asks for SysEx
+  permission.
 
 ## License
 

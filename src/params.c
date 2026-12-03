@@ -15,6 +15,7 @@
 
 #include "synth.h"
 #include "params.h"
+#include "dx7.h"
 
 #define P(field) offsetof(synth_patch_t, field)
 
@@ -180,4 +181,83 @@ uint8_t param_get_cc(uint8_t channel, const param_def_t *param) {
     if (x > 1.0f)
         x = 1.0f;
     return (uint8_t) (x * 127.0f + 0.5f);
+}
+
+// FM engine (DX7 voice) CCs. They edit the channel's DX7 voice whatever the
+// engine is, scaled from 0-127 onto the DX7 range. CC 9 selects the operator
+// that CC 105-119 edit. Everything else goes through the DX7 parameter
+// change SysEx (midi.c).
+#define FM_CC_OP_SELECT  9
+#define FM_OP            1      // param is relative to the selected operator
+
+typedef struct {
+    const char *name;
+    uint8_t cc;
+    uint8_t param;      // DX7 parameter number, or the operator parameter (0-20)
+    uint8_t op;         // FM_OP: param is relative to the selected operator
+} fm_cc_def_t;
+
+static const fm_cc_def_t fm_cc_table[] = {
+        { "fm algorithm",   88, 134, 0 },
+        { "fm feedback",    89, 135, 0 },
+        { "fm lfo speed",   90, 137, 0 },
+        { "fm lfo delay",   91, 138, 0 },
+        { "fm lfo pmd",     92, 139, 0 },
+        { "fm lfo amd",     93, 140, 0 },
+        { "fm lfo wave",    94, 142, 0 },
+        { "fm lfo pms",     95, 143, 0 },
+        { "op level",      105, 16, FM_OP },
+        { "op coarse",     106, 18, FM_OP },
+        { "op fine",       107, 19, FM_OP },
+        { "op detune",     108, 20, FM_OP },
+        { "op mode",       109, 17, FM_OP },
+        { "op rate 1",     110, 0, FM_OP },
+        { "op rate 2",     111, 1, FM_OP },
+        { "op rate 3",     112, 2, FM_OP },
+        { "op rate 4",     113, 3, FM_OP },
+        { "op level 1",    114, 4, FM_OP },
+        { "op level 2",    115, 5, FM_OP },
+        { "op level 3",    116, 6, FM_OP },
+        { "op level 4",    117, 7, FM_OP },
+        { "op vel sens",   118, 15, FM_OP },
+        { "op ams",        119, 14, FM_OP },
+};
+
+static uint8_t fm_op_select[SYNTH_CHANNELS];   // 0 = OP1
+
+const char* param_set_fm_cc(uint8_t channel, uint8_t cc, uint8_t value, int *op, int *dx7_value) {
+    if (channel >= SYNTH_CHANNELS)
+        return NULL;
+    value &= 0x7F;
+    if (cc == FM_CC_OP_SELECT) {
+        fm_op_select[channel] = (uint8_t) (value * DX7_OPS / 128);
+        *op = fm_op_select[channel] + 1;
+        *dx7_value = *op;
+        return "fm op select";
+    }
+    for (size_t i = 0; i < sizeof(fm_cc_table) / sizeof(fm_cc_table[0]); i++) {
+        const fm_cc_def_t *d = &fm_cc_table[i];
+        if (d->cc != cc)
+            continue;
+        int num = d->param;
+        *op = 0;
+        if (d->op) {
+            *op = fm_op_select[channel] + 1;
+            num = (DX7_OPS - *op) * DX7_OP_PARAMS + num;
+        }
+        uint8_t max = dx7_param_max(num);
+        *dx7_value = param_set_dx7(channel, num, (uint8_t) ((value * max + 63) / 127));
+        return d->name;
+    }
+    return NULL;
+}
+
+int param_set_dx7(uint8_t channel, int num, uint8_t value) {
+    synth_patch_t *patch = synth_get_patch(channel);
+    if (patch == NULL)
+        return -1;
+    int v = dx7_param_set(&patch->dx7, num, value);
+    if (v >= 0)
+        synth_patch_update(channel);
+    return v;
 }
