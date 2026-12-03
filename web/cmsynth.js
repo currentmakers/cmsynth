@@ -890,6 +890,7 @@ function setupActions() {
         const i = +bankSel.value;
         send([0xc0 | channel, i]);
         loadDx7Voice(dx7Bank[i]);
+        bankSel.blur();   // Give the computer keyboard back to the synth keys
     });
 
     const file = document.getElementById('file-load');
