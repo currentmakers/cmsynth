@@ -38,6 +38,8 @@ typedef struct {
     uint8_t data1;
     uint8_t data2;
     uint32_t tempo;     // Microseconds per quarter note
+    uint8_t *sysex;     // 0xF0 / 0xF7: SysEx bytes for midi_sysex_bytes()
+    uint32_t sysex_len;
 } event_t;
 
 static event_t *events;
@@ -94,9 +96,17 @@ static void parse_track(const uint8_t *p, const uint8_t *end) {
             p += len;
             continue;
         }
-        if (status == 0xF0 || status == 0xF7) { // SysEx, skipped for now
+        if (status == 0xF0 || status == 0xF7) { // SysEx (F7: continuation)
             p++;
-            p += read_vlq(&p, end);
+            uint32_t len = read_vlq(&p, end);
+            if (len > (uint32_t) (end - p)) die("SysEx runs past the track end");
+            uint32_t n = len + (status == 0xF0);
+            uint8_t *data = malloc(n ? n : 1);
+            if (!data) die("out of memory");
+            if (status == 0xF0) data[0] = 0xF0;
+            memcpy(data + (status == 0xF0), p, len);
+            add_event((event_t) { .tick = tick, .status = status, .sysex = data, .sysex_len = n });
+            p += len;
             continue;
         }
 
@@ -264,6 +274,8 @@ int main(int argc, char **argv) {
                 tempo_time = TICK_TIME(e->tick);
                 tempo_tick = e->tick;
                 tempo = e->tempo;
+            } else if (e->status == 0xF0 || e->status == 0xF7) {
+                midi_sysex_bytes(e->sysex, e->sysex_len);
             } else {
                 midi_handle_message(e->status, e->data1, e->data2);
             }

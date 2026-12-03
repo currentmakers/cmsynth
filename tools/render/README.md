@@ -36,5 +36,7 @@ level and the number of clipped samples:
 
     popcorn2.wav: 155.61 s, 7324 events, peak 21 voices (of 32), peak level 9.3%, 0 clipped samples
 
-SysEx in the MIDI file is skipped for now. `host/tusb.h` is a stand-in for
+SysEx in the MIDI file goes through `midi_sysex_bytes()` like USB MIDI, so a
+DX7 voice or bank dump in the file loads an FM voice (see `src/midi.c`).
+`host/tusb.h` is a stand-in for
 TinyUSB so `midi.c` builds unchanged.
