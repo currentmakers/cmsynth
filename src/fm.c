@@ -29,8 +29,12 @@
  | Operators are rendered one control step (SYNTH_CONTROL_RATE samples) at a
  | time, highest number first, so each modulator's step is ready before its
  | carrier. Algorithms 4 and 6 feed a lower operator back into OP6; the
- | operators of that loop are rendered sample by sample. The exact scaling constants are matched against
- | Dexed in later steps.
+ | operators of that loop are rendered sample by sample.
+ |
+ | The scaling constants and curves were calibrated (DX7 plan step 8) by
+ | measuring Dexed's "Mark I" engine from the outside with tools/fmprobe.py
+ | --dexed: the knot tables below are our own measurements, interpolated,
+ | not taken from Dexed's source.
  |----------------------------------------------------------------------------*/
 
 #pragma GCC optimize ("O3", "fast-math")
@@ -45,7 +49,7 @@
 #define STEPS (SYNTH_BLOCK_SIZE / SYNTH_CONTROL_RATE)
 #define CONTROL_FREQ ((float) SAMPLE_FREQ / SYNTH_CONTROL_RATE)
 
-#define FM_MOD_CYCLES 2.0f      // Peak phase deviation of a full level modulator (4 pi)
+#define FM_MOD_CYCLES 2.0f      // Peak phase deviation of a full level modulator (4 pi, as Dexed)
 #define FM_OUT_GAIN 0.25f       // One full level carrier into the mix
 #define EG_MAX 15.0f            // EG level (octaves) of a full level operator
 #define EG_MIN 0.0625f
@@ -53,23 +57,40 @@
 #define EG_JUMP 6.703f          // Rising segments start at least here (about -50 dB)
 #define EG_REF_RATE 44100.0f    // Sample rate the rate formula is defined at
 #define EG_SILENT 2.0f          // Below this a released carrier is done (-78 dB)
-#define VEL_K 1.5f              // Velocity sensitivity, 0.75 dB steps per octave of velocity per unit
-#define DETUNE_CENTS 1.5f       // Per detune step
-#define AM_RANGE 4.0f           // Octaves of attenuation at full AMD and AMS 3
+#define AM_DEPTH (1.08f / 6.02f)  // AM attenuation = AM_DEPTH * (2^(ams * amd * lfo) - 1) octaves
 #define SIN_BITS 10
 #define SIN_SIZE (1 << SIN_BITS)
 
 // sin(2 pi i / SIN_SIZE) and the slope to the next entry, interleaved (RAM, not flash)
 static float sintab[SIN_SIZE * 2];
-// EG level change per control step for rates 0-63 (octaves)
+// EG level change per control step for rates 0-63 (octaves), falling and rising segments
 static float rate_tab[64];
+static float attack_tab[64];
 
 // DX7 output level table for 0-19, above that level + 28
 static const uint8_t level_low[20] = { 0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46 };
 // Exponential keyboard level scaling per 3 semitone group (DX7 curve)
 static const uint8_t exp_scale[33] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 19, 23, 27, 33, 39, 47, 56, 66,
         80, 94, 110, 126, 142, 158, 174, 190, 206, 222, 238, 250 };
-static const float ams_tab[4] = { 0.0f, 0.259f, 0.427f, 1.0f };
+static const float ams_tab[4] = { 0.0f, 1.0f, 1.64f, 3.85f };
+
+// Velocity: 0.75 dB steps per unit of sensitivity at velocity 1, 7, 13 .. 127
+static const float vel_tab[22] = { -14.33f, -8.89f, -7.38f, -6.31f, -5.45f, -4.73f, -4.09f, -3.58f, -3.08f,
+        -2.65f, -2.29f, -1.86f, -1.43f, -1.0f, -0.72f, -0.43f, -0.07f, 0.14f, 0.36f, 0.57f, 0.79f, 1.0f };
+// Pitch EG level to semitones: linear 3/8 semitone per step between 17 and 83, steeper at the ends
+static const uint8_t pl_x[24] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 17, 83, 86, 88, 90, 92, 94, 95, 96, 97, 98,
+        99 };
+static const float pl_y[24] = { -48.0f, -43.5f, -39.0f, -35.63f, -31.87f, -28.5f, -25.5f, -22.88f, -21.0f,
+        -18.38f, -16.13f, -14.63f, -12.375f, 12.375f, 14.25f, 16.12f, 18.37f, 21.75f, 27.37f, 30.75f, 34.5f,
+        38.62f, 43.12f, 47.62f };
+// LFO delay: seconds before the fade in starts, at delay 0, 10, 20 .. 90, 99
+static const uint8_t ld_x[9] = { 0, 10, 20, 30, 45, 60, 75, 90, 99 };
+static const float ld_y[9] = { 0.0f, 0.045f, 0.07f, 0.095f, 0.24f, 0.545f, 0.95f, 1.75f, 2.73f };
+// Pitch EG rate in semitones per second at rate 0, 1, 5, 10 .. 95, 97, 99 (log interpolated)
+static const uint8_t pr_x[23] = { 0, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95,
+        97, 99 };
+static const float pr_y[23] = { 0.429f, 0.863f, 2.25f, 3.94f, 5.06f, 6.75f, 7.88f, 10.13f, 12.39f, 15.19f, 19.14f,
+        23.08f, 27.6f, 32.65f, 38.3f, 44.51f, 52.93f, 64.85f, 79.36f, 96.42f, 118.52f, 137.1f, 143.7f };
 static const float pms_tab[8] = { 0.0f, 0.47f, 0.94f, 1.55f, 2.6f, 4.3f, 7.2f, 12.0f };
 
 /*----------------------------------------------------------------------------
@@ -170,8 +191,12 @@ void fm_init(void) {
         sintab[i * 2] = a;
         sintab[i * 2 + 1] = b - a;
     }
-    for (int q = 0; q < 64; q++)
+    for (int q = 0; q < 64; q++) {
         rate_tab[q] = (float) ((4 + (q & 3)) << (2 + (q >> 2))) * (EG_REF_RATE / 16777216.0f) / CONTROL_FREQ;
+        // Attacks run about 9 % slower than the decay rate, up to rate 40, then reach it at 48
+        float k = q <= 40 ? 0.906f : (q >= 48 ? 1.0f : 0.906f + 0.094f * (float) (q - 40) / 8.0f);
+        attack_tab[q] = rate_tab[q] * k;
+    }
 }
 
 void fm_voice_default(dx7_voice_t *dv) {
@@ -195,28 +220,46 @@ void fm_voice_default(dx7_voice_t *dv) {
     memcpy(dv->name, "INIT VOICE", 11);
 }
 
-// Pitch EG level 0-99 (50 = none) to semitones, about +/- 4 octaves at the ends
+// Interpolation in a knot table (x ascending, v within x[0] .. x[n - 1]), linear or in log
+static float knots(const uint8_t *x, const float *y, int n, uint8_t v, int log) {
+    int i = 1;
+    while (i < n - 1 && v > x[i])
+        i++;
+    float t = (float) (v - x[i - 1]) / (float) (x[i] - x[i - 1]);
+    return log ? y[i - 1] * powf(y[i] / y[i - 1], t) : y[i - 1] + (y[i] - y[i - 1]) * t;
+}
+
+// Pitch EG level 0-99 (50 = none) to semitones: -48 .. +47.6
 static float pitch_level(uint8_t l) {
-    float x = ((float) l - 50.0f) * (1.0f / 50.0f);
-    return 48.0f * x * (0.15f + 0.85f * x * x);
+    return knots(pl_x, pl_y, 24, l > 99 ? 99 : l, 0);
+}
+
+// LFO speed 0-99 in Hz: 0.066 .. 50.9
+static float lfo_hz(uint8_t s) {
+    if (s <= 63) {
+        float f = 0.1665f * s - 0.04f;
+        return f < 0.066f ? 0.066f : f;
+    }
+    float u = (float) (s - 63);
+    return 10.45f + u * (0.835f + 0.00801f * u);
 }
 
 void fm_patch_update(fm_patch_t *fp, const dx7_voice_t *dv) {
     for (int i = 0; i < DX7_OPS; i++) {
         const dx7_op_t *d = &dv->op[i];
         fm_op_patch_t *o = &fp->op[i];
-        float det = exp2f(((float) d->detune - 7.0f) * DETUNE_CENTS / 1200.0f);
+        o->det = (float) d->detune - 7.0f;
         o->fixed = d->osc_mode;
         if (d->osc_mode)
-            o->ratio = powf(10.0f, (float) (d->coarse & 3) + (float) d->fine * 0.01f) * det;
+            o->ratio = powf(10.0f, (float) (d->coarse & 3) + (float) d->fine * 0.01f);
         else
-            o->ratio = (d->coarse ? (float) d->coarse : 0.5f) * (1.0f + (float) d->fine * 0.01f) * det;
+            o->ratio = (d->coarse ? (float) d->coarse : 0.5f) * (1.0f + (float) d->fine * 0.01f);
         for (int k = 0; k < 4; k++) {
             o->lev[k] = (float) (scale_level(d->level[k]) >> 1) * 0.25f;
             o->q[k] = (uint8_t) ((d->rate[k] * 41) >> 6);
         }
         o->out = scale_level(d->output_level);
-        o->ams = ams_tab[d->amp_mod_sens & 3];
+        o->ams = d->amp_mod_sens & 3;
         o->rs = d->rate_scaling;
         o->vel = d->vel_sens;
         o->bp = d->break_point + 21;    // 0 = A-1, 39 = C3 (MIDI 60)
@@ -226,20 +269,22 @@ void fm_patch_update(fm_patch_t *fp, const dx7_voice_t *dv) {
         o->rc = d->right_curve;
     }
     fp->alg = dv->algorithm & 31;
-    fp->fb = dv->feedback ? 0.5f * exp2f((float) dv->feedback - 7.0f) * 16777216.0f : 0.0f;
+    // Feedback 7 = pi / 2 peak deviation from the average of the last two outputs
+    fp->fb = dv->feedback ? 0.125f * exp2f((float) dv->feedback - 7.0f) * 16777216.0f : 0.0f;
     for (int k = 0; k < 4; k++) {
         fp->pe_lev[k] = pitch_level(dv->pitch_level[k]);
-        // Octaves per second: 0.1 at rate 0, doubling every 9 steps
-        fp->pe_rate[k] = 12.0f * 0.1f * exp2f((float) dv->pitch_rate[k] / 9.0f) / CONTROL_FREQ;
+        // The pitch EG moves linearly in semitones
+        uint8_t r = dv->pitch_rate[k] > 99 ? 99 : dv->pitch_rate[k];
+        fp->pe_rate[k] = knots(pr_x, pr_y, 23, r, 1) / CONTROL_FREQ;
     }
-    float s = dv->lfo_speed;
-    fp->lfo_inc = (0.062f + 0.0047f * s * s) * SYNTH_BLOCK_SIZE / SAMPLE_FREQ;
-    float delay_s = 0.0007f * dv->lfo_delay * dv->lfo_delay;
-    fp->lfo_delay = delay_s * CONTROL_FREQ;
-    float fade = dv->lfo_delay ? (0.05f + 0.5f * delay_s) * CONTROL_FREQ : 1.0f;
+    fp->lfo_inc = lfo_hz(dv->lfo_speed) * SYNTH_BLOCK_SIZE / SAMPLE_FREQ;
+    // Delay: silent for a while, then a fade in of up to 0.5 s
+    float d = dv->lfo_delay;
+    fp->lfo_delay = knots(ld_x, ld_y, 9, dv->lfo_delay > 99 ? 99 : dv->lfo_delay, 0) * CONTROL_FREQ;
+    float fade = d > 0.0f ? 0.5f * (d < 70.0f ? d / 70.0f : 1.0f) * CONTROL_FREQ : 1.0f;
     fp->lfo_fade = 1.0f / fade;
     fp->pmd = dv->lfo_pmd * (1.0f / 99.0f);
-    fp->amd = dv->lfo_amd * (1.0f / 99.0f);
+    fp->amd = dv->lfo_amd * (1.0f / 60.0f);
     fp->pms = pms_tab[dv->lfo_pms & 7];
     fp->lfo_wave = dv->lfo_wave;
     fp->lfo_sync = dv->lfo_key_sync;
@@ -296,8 +341,8 @@ static float level_scaling(const fm_op_patch_t *o, int note) {
     float u;
     if (curve == 0 || curve == 3)
         u = (float) (group * depth) * (329.0f / 4096.0f);
-    else
-        u = (float) (exp_scale[group > 32 ? 32 : group] * depth) * (329.0f / 32768.0f);
+    else    // The exponential curve is one group ahead and rounds down
+        u = (float) ((exp_scale[group > 31 ? 32 : group + 1] * depth * 329) >> 15);
     return curve < 2 ? -u : u;
 }
 
@@ -309,14 +354,23 @@ static float eg_target(const fm_op_patch_t *o, float base, int seg) {
 void fm_note_on(fm_voice_t *v, const fm_patch_t *fp, fm_lfo_t *lfo, uint8_t note, uint8_t velocity, int fresh) {
     v->note = (float) note + fp->transpose;
     int key = (int) v->note;
-    float vel = log2f((float) (velocity ? velocity : 1) * (1.0f / 100.0f));
+    float vel = (float) (velocity ? velocity : 1);
+    int vi = (velocity ? velocity - 1 : 0) / 6;
+    vi = vi > 20 ? 20 : vi;
+    vel = vel_tab[vi] + (vel_tab[vi + 1] - vel_tab[vi]) * (vel - (float) (vi * 6 + 1)) * (1.0f / 6.0f);
+    // Detune depends on the key: 6.8 cents at A4 for detune 7, more below, less above
+    float dk = (float) key - 69.0f;
+    float det_cents = exp2f(-0.0383f + dk * (-0.03366f - 0.0000788f * dk));
     int kr = key / 3 - 7;
     kr = kr < 0 ? 0 : (kr > 31 ? 31 : kr);
 
     for (int i = 0; i < DX7_OPS; i++) {
         const fm_op_patch_t *o = &fp->op[i];
-        float u = (float) o->out + level_scaling(o, key) + (float) o->vel * VEL_K * vel;
-        u = u < 0.0f ? 0.0f : (u > 127.0f ? 127.0f : u);
+        // Velocity can lift a full level operator by up to 7 steps (5 dB)
+        float u = (float) o->out + level_scaling(o, key);
+        u = (u > 127.0f ? 127.0f : u) + (float) o->vel * vel;
+        u = u < 0.0f ? 0.0f : u;
+        v->detmul[i] = o->det != 0.0f ? exp2f(o->det * det_cents * (1.0f / 1200.0f)) : 1.0f;
         v->base[i] = u * 0.125f;
         v->qd[i] = (uint8_t) ((o->rs * kr) >> 3);
         v->stage[i] = 0;
@@ -328,6 +382,8 @@ void fm_note_on(fm_voice_t *v, const fm_patch_t *fp, fm_lfo_t *lfo, uint8_t note
             v->phase[i] = 0;
     }
     if (fresh) {
+        v->am_in = 0.0f;
+        v->am_att[0] = v->am_att[1] = v->am_att[2] = v->am_att[3] = 0.0f;
         v->pitch = fp->pe_lev[3];
         v->fb[0] = v->fb[1] = 0.0f;
     }
@@ -364,7 +420,13 @@ static void fm_control(fm_voice_t *v, const fm_patch_t *fp, const fm_lfo_t *lfo,
     float pmd = fp->pmd + mod;
     pmd = pmd > 1.0f ? 1.0f : pmd;
     const float pm = fp->pms * pmd * lfo->value * ramp;
-    const float am = fp->amd * (lfo->value + 1.0f) * 0.5f * ramp * AM_RANGE;
+    // AM: the LFO moves once per block, so the attenuations are mostly reused
+    const float am = fp->amd * (lfo->value + 1.0f) * 0.5f * ramp;
+    if (am != v->am_in) {
+        v->am_in = am;
+        for (int k = 1; k < 4; k++)
+            v->am_att[k] = AM_DEPTH * (exp2_fast(am * ams_tab[k]) - 1.0f);
+    }
 
     if (v->pstage != 3 && v->pstage != 5) {
         int seg = v->pstage == 4 ? 3 : v->pstage;
@@ -390,7 +452,7 @@ static void fm_control(fm_voice_t *v, const fm_patch_t *fp, const fm_lfo_t *lfo,
 
     for (int i = 0; i < DX7_OPS; i++) {
         const fm_op_patch_t *o = &fp->op[i];
-        float r = o->fixed ? o->ratio * (1.0f / SAMPLE_FREQ) : f * o->ratio;
+        float r = (o->fixed ? o->ratio * (1.0f / SAMPLE_FREQ) : f * o->ratio) * v->detmul[i];
         r = r > 0.49f ? 0.49f : r;
         v->inc[i] = (uint32_t) (r * 4294967296.0f);
 
@@ -400,17 +462,17 @@ static void fm_control(fm_voice_t *v, const fm_patch_t *fp, const fm_lfo_t *lfo,
             int seg = st == 4 ? 3 : st;
             float target = eg_target(o, v->base[i], seg);
             int q = o->q[seg] + v->qd[i];
-            float inc = rate_tab[q > 63 ? 63 : q];
+            q = q > 63 ? 63 : q;
             if (e < target) {
                 if (e < EG_JUMP)
                     e = EG_JUMP;
-                e += inc * (17.0f - e);
+                e += attack_tab[q] * (17.0f - e);
                 if (e >= target) {
                     e = target;
                     st++;
                 }
             } else {
-                e -= inc;
+                e -= rate_tab[q];
                 if (e <= target) {
                     e = target;
                     st++;
@@ -419,7 +481,7 @@ static void fm_control(fm_voice_t *v, const fm_patch_t *fp, const fm_lfo_t *lfo,
             v->level[i] = e;
             v->stage[i] = st;
         }
-        e -= am * o->ams + EG_MAX;
+        e -= v->am_att[o->ams] + EG_MAX;
         g1[i] = e < -14.5f ? 0.0f : exp2_fast(e);
     }
 }

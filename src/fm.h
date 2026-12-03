@@ -24,9 +24,10 @@
 
 // Derived per operator data, calculated from a dx7_voice_t by fm_patch_update()
 typedef struct {
-    float ratio;        // Frequency ratio (ratio mode) or Hz (fixed mode), detune included
+    float ratio;        // Frequency ratio (ratio mode) or Hz (fixed mode)
+    float det;          // Detune -7..7
     float lev[4];       // EG levels as octaves of the envelope part
-    float ams;          // Amplitude modulation sensitivity factor
+    uint8_t ams;        // Amplitude modulation sensitivity 0-3
     uint8_t q[4];       // EG rates 0-63 before rate scaling
     uint8_t fixed;
     uint8_t out;        // Output level scaled to 0-127 (0.75 dB steps)
@@ -49,7 +50,7 @@ typedef struct {
     float lfo_delay;        // Control steps before the LFO fades in
     float lfo_fade;         // 1 / fade in time in control steps
     float pmd;              // [0 - 1]
-    float amd;              // [0 - 1]
+    float amd;              // AMD / 60 (AM exponent at full LFO and sensitivity 1)
     float pms;              // Semitones at full pitch modulation
     float transpose;        // Semitones
 } fm_patch_t;
@@ -69,6 +70,9 @@ typedef struct {
     float level[DX7_OPS];   // EG level in octaves, output level included
     float base[DX7_OPS];    // Output level + keyboard scaling + velocity, octaves
     float gain[DX7_OPS];    // Amplitude at the last control step
+    float detmul[DX7_OPS];  // Detune factor for this note
+    float am_in;            // AM input the attenuations below were computed for
+    float am_att[4];        // AM attenuation in octaves for AMS 0-3
     uint8_t stage[DX7_OPS];
     uint8_t qd[DX7_OPS];    // Rate scaling for this note
     uint8_t released;
