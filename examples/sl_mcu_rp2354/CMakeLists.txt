@@ -52,6 +52,7 @@ add_executable(cmsynth
     ${CMSYNTH_SRC}/params.c
     ${CMSYNTH_SRC}/midi.c
     ${CMSYNTH_SRC}/dx7.c
+    ${CMSYNTH_SRC}/fm.c
 )
 
 target_include_directories(cmsynth PRIVATE

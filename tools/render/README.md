@@ -20,6 +20,16 @@ Options:
   (default 10, it stops earlier when all voices are silent)
 - `-v volume` - master volume 0.0-1.0 (default 0.5, as the firmware)
 - `-q` - no summary line
+- `-x bank.syx` - a DX7 voice for the FM engine: a 32 voice bank or a
+  single voice dump
+- `-p N` - voice number in the bank, 1-32 (default 1)
+- `-c ch` - MIDI channel 1-16 that gets the voice and the FM engine
+  (default 1)
+
+For example ROM1A E.PIANO 1. The banks are Yamaha's and `syx/` is not in
+git; ROM1A is at yamahablackboxes.com/patches/dx7/factory/rom1a.syx.
+
+    ./render -x ../../syx/rom1a.syx -p 11 song.mid epiano.wav
 
 The summary gives the length, the peak number of voices in use, the peak
 level and the number of clipped samples:

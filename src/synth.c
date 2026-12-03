@@ -105,6 +105,8 @@ typedef struct {
     float inv_den;          // 1 / (1 + k * G^4) at the control step
 
     uint32_t rng;           // Noise for the modulation source (per voice, so cores don't share it)
+
+    fm_voice_t fm;          // FM engine state
 } voice_t;
 
 typedef struct {
@@ -112,6 +114,7 @@ typedef struct {
     float mod;              // Mod wheel [0.0 - 1.0]
     uint8_t sustain;
     float last_note;        // Glide starting point for new voices
+    fm_lfo_t lfo;           // FM engine LFO
 } channel_state_t;
 
 static voice_t voices[MAX_VOICES] FAST_RAM;
@@ -347,16 +350,28 @@ void synth_patch_update(uint8_t channel) {
     // Balance pan: centre = full level on both sides
     p->gain_l = p->volume * (p->pan > 0.0f ? 1.0f - p->pan : 1.0f);
     p->gain_r = p->volume * (p->pan < 0.0f ? 1.0f + p->pan : 1.0f);
+
+    fm_patch_update(&p->fm, &p->dx7);
 }
 
 void synth_patch_reset(uint8_t channel) {
     if (channel >= SYNTH_CHANNELS)
         return;
     patches[channel] = default_patch;
+    fm_voice_default(&patches[channel].dx7);
+    synth_patch_update(channel);
+}
+
+void synth_load_dx7(uint8_t channel, const dx7_voice_t *voice) {
+    if (channel >= SYNTH_CHANNELS)
+        return;
+    patches[channel].dx7 = *voice;
+    patches[channel].engine = ENGINE_FM;
     synth_patch_update(channel);
 }
 
 void synth_init(void) {
+    fm_init();
     memset(voices, 0, sizeof(voices));
     for (int i = 0; i < MAX_VOICES; i++)
         voices[i].rng = 0x9E3779B9u * (uint32_t) (i + 1);
@@ -680,6 +695,11 @@ static float noise_pink[SYNTH_BLOCK_SIZE];
 void synth_block_begin(void) {
     uint8_t need_white = 0, need_pink = 0;
 
+    // FM LFOs, one per channel
+    for (int ch = 0; ch < SYNTH_CHANNELS; ch++)
+        if (patches[ch].engine == ENGINE_FM)
+            fm_lfo_step(&channels[ch].lfo, &patches[ch].fm);
+
     for (int v = 0; v < MAX_VOICES; v++) {
         const synth_patch_t *p = &patches[voices[v].channel];
         if (voices[v].active && p->mix_gain[SYNTH_OSCILLATORS] != 0.0f) {
@@ -708,10 +728,18 @@ void synth_block_begin(void) {
 void synth_render(synth_mix_t *mix, int part, int parts) {
     memset(mix, 0, sizeof(*mix));
     for (int v = part; v < MAX_VOICES; v += parts) {
-        // The engine is latched per voice. FM (DX7) voices play the subtractive
-        // engine until that engine is written.
+        // The engine is latched per voice
         if (!voices[v].active)
             continue;
+        if (voices[v].engine == ENGINE_FM) {
+            voice_t *vo = &voices[v];
+            const synth_patch_t *p = &patches[vo->channel];
+            const channel_state_t *cs = &channels[vo->channel];
+            if (!fm_render(&vo->fm, &p->fm, &cs->lfo, cs->bend_semi, cs->mod, vo->loud.stage == ENV_RELEASE,
+                    mix->l, mix->r, p->gain_l, p->gain_r))
+                vo->active = 0;
+            continue;
+        }
         const float *noise = patches[voices[v].channel].noise_pink ? noise_pink : noise_white;
         if (voices[v].engine == ENGINE_HYBRID)
             voice_render(&voices[v], noise, mix->l, mix->r, 1);
@@ -801,6 +829,10 @@ void synth_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
         v->pitch = (p->glide_on && cs->last_note >= 0.0f) ? cs->last_note : (float) note;
     }
     // Retriggered voices continue from their current level (analog style)
+
+    if (p->engine == ENGINE_FM)
+        fm_note_on(&v->fm, &p->fm, &cs->lfo, note, velocity,
+                !v->active || v->channel != channel || v->engine != p->engine);
 
     v->channel = channel;
     v->engine = p->engine;
@@ -919,6 +951,38 @@ void synth_benchmark(uint32_t (*cycles)(void)) {
     printf("bench voice_render     %4" PRIu32 " cycles/sample (whole voice)\n", t / (loops * SYNTH_BLOCK_SIZE));
 
     synth_all_sound_off(0);
+
+    // FM: all six operators at full level with feedback, block path (algorithm 1)
+    // and sample by sample path (algorithm 4), LFO on. Cycles per voice per block.
+    {
+        static fm_voice_t fv;
+        static fm_patch_t fp;
+        static fm_lfo_t lfo;
+        dx7_voice_t dv;
+        fm_voice_default(&dv);
+        for (int o = 0; o < DX7_OPS; o++) {
+            dv.op[o].output_level = 99;
+            dv.op[o].coarse = o + 1;
+            dv.op[o].amp_mod_sens = 3;
+        }
+        dv.feedback = 7;
+        dv.lfo_pmd = dv.lfo_amd = 50;
+        dv.lfo_pms = 3;
+        static const uint8_t alg[2] = { 0, 3 };
+        for (int k = 0; k < 2; k++) {
+            dv.algorithm = alg[k];
+            fm_patch_update(&fp, &dv);
+            fm_note_on(&fv, &fp, &lfo, 60, 100, 1);
+            t = cycles();
+            for (int i = 0; i < loops; i++) {
+                fm_lfo_step(&lfo, &fp);
+                fm_render(&fv, &fp, &lfo, 0.0f, 0.0f, 0, mix_l, mix_r, 0.5f, 0.5f);
+            }
+            t = cycles() - t;
+            printf("bench fm algorithm %2d  %6" PRIu32 " cycles/block per voice\n", alg[k] + 1, t / loops);
+        }
+    }
+
     t = cycles();
     for (int i = 0; i < loops; i++)
         synth_process(out);

@@ -29,6 +29,9 @@
 
 #include <stdint.h>
 
+#include "dx7.h"
+#include "fm.h"
+
 #define SAMPLE_FREQ 48000
 // Voices shared by all channels. The F407 (168 MHz) manages 8 with the worst
 // case patch at about 75% CPU, a faster MCU can define more.
@@ -72,7 +75,7 @@ typedef enum {
 // Voice engine, chosen per patch (per channel)
 typedef enum {
     ENGINE_SUBTRACTIVE = 0, // The Minimoog chain above
-    ENGINE_FM,              // DX7: 6 sine operators, 32 algorithms, no filter (not written yet)
+    ENGINE_FM,              // DX7: 6 sine operators, 32 algorithms, no filter (fm.c)
     ENGINE_HYBRID,          // FM between the three oscillators, into the ladder filter (triangle = sine)
     ENGINE_COUNT
 } synth_engine_t;
@@ -138,6 +141,9 @@ typedef struct {
     float volume;                           // [0.0 - 1.0]
     float pan;                              // [-1.0 (left) - 1.0 (right)]
 
+    // FM engine: a DX7 voice (synth_load_dx7)
+    dx7_voice_t dx7;
+
     // Derived (calculated by synth_patch_update)
     float l_attack_coef;    // Per sample
     float l_decay_coef;
@@ -152,6 +158,7 @@ typedef struct {
     float mix_gain[SYNTH_OSCILLATORS + 1];   // Oscillators + noise, including on switches and drive
     float gain_l;
     float gain_r;
+    fm_patch_t fm;
 } synth_patch_t;
 
 void synth_init(void);
@@ -189,6 +196,9 @@ int synth_active_voices(void);
 synth_patch_t* synth_get_patch(uint8_t channel);
 void synth_patch_update(uint8_t channel);
 void synth_patch_reset(uint8_t channel);
+
+// Put a DX7 voice into the channel's patch and select the FM engine
+void synth_load_dx7(uint8_t channel, const dx7_voice_t *voice);
 
 uint8_t synth_next_wave(uint8_t channel);
 

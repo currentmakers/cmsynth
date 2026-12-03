@@ -18,7 +18,7 @@
  | without the DAC. MIDI events are handled between blocks of
  | SYNTH_BLOCK_SIZE frames (1.33 ms), as the firmware does.
  |
- | Usage: render [-t tail_s] [-v volume] [-q] in.mid out.wav
+ | Usage: render [-t tail_s] [-v volume] [-q] [-x bank.syx -p N [-c ch]] in.mid out.wav
  |----------------------------------------------------------------------------*/
 
 #include <stdio.h>
@@ -29,6 +29,7 @@
 
 #include "synth.h"
 #include "midi.h"
+#include "dx7.h"
 
 typedef struct {
     uint64_t tick;
@@ -178,12 +179,33 @@ static void write_wav_header(FILE *f, uint32_t frames) {
     write_le32(f, data);
 }
 
+// Load voice n (1-32) of a DX7 .syx file into a channel (1-16), FM engine
+static void load_syx(const char *path, int n, int channel, int quiet) {
+    static uint8_t buf[DX7_BANK_SYX_LEN + 16];
+    static dx7_voice_t voices[DX7_BANK_VOICES];
+    FILE *f = fopen(path, "rb");
+    if (!f) die("cannot open the .syx file");
+    size_t len = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    int count = 0;
+    dx7_status_t st = dx7_parse_syx(buf, len, voices, DX7_BANK_VOICES, &count);
+    if (st != DX7_OK && st != DX7_ERR_CHECKSUM) die("not a DX7 voice or bank dump");
+    if (st == DX7_ERR_CHECKSUM) fprintf(stderr, "render: warning, .syx checksum is wrong\n");
+    if (n < 1 || n > count) die("no such voice in the .syx file");
+    if (channel < 1 || channel > SYNTH_CHANNELS) die("channel must be 1-16");
+    synth_load_dx7((uint8_t) (channel - 1), &voices[n - 1]);
+    if (!quiet) printf("FM voice %d \"%s\" on channel %d\n", n, voices[n - 1].name, channel);
+}
+
 static void usage(void) {
     fprintf(stderr,
-            "Usage: render [-t tail_s] [-v volume] [-q] in.mid out.wav\n"
+            "Usage: render [-t tail_s] [-v volume] [-q] [-x bank.syx -p N [-c ch]] in.mid out.wav\n"
             "  -t  longest time to let notes ring out after the last event (default 10 s)\n"
             "  -v  master volume 0.0-1.0 (default 0.5, as the firmware)\n"
-            "  -q  quiet, no summary\n");
+            "  -q  quiet, no summary\n"
+            "  -x  DX7 .syx file (32 voice bank or single voice) for the FM engine\n"
+            "  -p  voice number in the bank, 1-32 (default 1)\n"
+            "  -c  MIDI channel 1-16 that gets the voice (default 1)\n");
     exit(2);
 }
 
@@ -191,12 +213,17 @@ int main(int argc, char **argv) {
     double tail_s = 10.0;
     float volume = 0.5f;
     int quiet = 0;
+    const char *syx_path = NULL;
+    int syx_voice = 1, syx_channel = 1;
     int opt;
-    while ((opt = getopt(argc, argv, "t:v:qh")) != -1) {
+    while ((opt = getopt(argc, argv, "t:v:qx:p:c:h")) != -1) {
         switch (opt) {
         case 't': tail_s = atof(optarg); break;
         case 'v': volume = (float) atof(optarg); break;
         case 'q': quiet = 1; break;
+        case 'x': syx_path = optarg; break;
+        case 'p': syx_voice = atoi(optarg); break;
+        case 'c': syx_channel = atoi(optarg); break;
         default: usage();
         }
     }
@@ -210,6 +237,8 @@ int main(int argc, char **argv) {
 
     synth_init();
     synth_set_master_volume(volume);
+    if (syx_path)
+        load_syx(syx_path, syx_voice, syx_channel, quiet);
 
     int16_t block[SYNTH_BLOCK_SIZE * 2];
     uint64_t frames = 0;
