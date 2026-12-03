@@ -92,7 +92,7 @@ void midi_handle_message(uint8_t status, uint8_t data1, uint8_t data2) {
             break;
         }
         // Note On with velocity 0 is Note Off
-        /* no break */
+        /* fall through */
 
     case MIDI_NOTE_OFF:
         LOG("Ch %2d Off: %d\n", channel + 1, data1);

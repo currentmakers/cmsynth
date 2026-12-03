@@ -108,6 +108,8 @@ cmsynth". See [midi/README.md](midi/README.md) for details.
 - `tools/make_midis.py` - writes the demos as MIDI files to `midi/`
 - `tools/lmms2mid.py` - converts an LMMS project into a MIDI file with a patch
   per track, see [midi/README.md](midi/README.md#converting-lmms-projects)
+- `tools/render` - builds the engine in `src/` on the PC and renders a MIDI
+  file to WAV, see [tools/render/README.md](tools/render/README.md)
 
 Recording the demos:
 

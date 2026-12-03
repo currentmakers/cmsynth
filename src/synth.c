@@ -753,6 +753,7 @@ int synth_active_voices(void) {
  ----------------------------------------------------------------------------*/
 
 #include <stdio.h>
+#include <inttypes.h>
 
 void synth_benchmark(uint32_t (*cycles)(void)) {
     static float buf[SYNTH_CONTROL_RATE];
@@ -774,7 +775,7 @@ void synth_benchmark(uint32_t (*cycles)(void)) {
         for (int i = 0; i < loops; i++)
             osc_render(buf, 1.0f, w, 0, &phase, 0.01f, 100.0f);
         t = cycles() - t;
-        printf("bench osc %-9s %4lu.%lu cycles/sample\n", wave_names[w], t / (loops * SYNTH_CONTROL_RATE),
+        printf("bench osc %-9s %4" PRIu32 ".%" PRIu32 " cycles/sample\n", wave_names[w], t / (loops * SYNTH_CONTROL_RATE),
                 (t * 10 / (loops * SYNTH_CONTROL_RATE)) % 10);
     }
 
@@ -782,7 +783,7 @@ void synth_benchmark(uint32_t (*cycles)(void)) {
     for (int i = 0; i < loops; i++)
         voice_control(v, p, &channels[0]);
     t = cycles() - t;
-    printf("bench voice_control    %4lu cycles/step (%lu/sample)\n", t / loops, t / (loops * SYNTH_CONTROL_RATE));
+    printf("bench voice_control    %4" PRIu32 " cycles/step (%" PRIu32 "/sample)\n", t / loops, t / (loops * SYNTH_CONTROL_RATE));
 
     t = cycles();
     for (int i = 0; i < loops; i++) {
@@ -792,12 +793,12 @@ void synth_benchmark(uint32_t (*cycles)(void)) {
         v->active = 1;
     }
     t = cycles() - t;
-    printf("bench voice_render     %4lu cycles/sample (whole voice)\n", t / (loops * SYNTH_BLOCK_SIZE));
+    printf("bench voice_render     %4" PRIu32 " cycles/sample (whole voice)\n", t / (loops * SYNTH_BLOCK_SIZE));
 
     synth_all_sound_off(0);
     t = cycles();
     for (int i = 0; i < loops; i++)
         synth_process(out);
     t = cycles() - t;
-    printf("bench synth_process    %4lu cycles/sample (no voices)\n", t / (loops * SYNTH_BLOCK_SIZE));
+    printf("bench synth_process    %4" PRIu32 " cycles/sample (no voices)\n", t / (loops * SYNTH_BLOCK_SIZE));
 }
