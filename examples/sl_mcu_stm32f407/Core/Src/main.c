@@ -18,8 +18,10 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include <string.h>
 #include "tusb.h"
 #include "synth.h"
+#include "store.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -88,6 +90,41 @@ static void MX_I2S2_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+// Patch store (store.h) in the last 128K flash sector, kept out of the
+// linker script's FLASH region. Erasing stalls the CPU (code runs from the
+// same bank) for up to a couple of seconds, so the DMA buffer is cleared
+// first: silence rather than a looping block.
+#define STORE_FLASH_ADDR 0x08060000u
+
+const uint8_t* store_flash_area(void) {
+    return (const uint8_t*) STORE_FLASH_ADDR;
+}
+
+int store_flash_write(const uint8_t *data, size_t size) {
+    memset(i2s_dma_buffer, 0, sizeof(i2s_dma_buffer));
+    FLASH_EraseInitTypeDef erase = {
+        .TypeErase = FLASH_TYPEERASE_SECTORS,
+        .Sector = FLASH_SECTOR_7,
+        .NbSectors = 1,
+        .VoltageRange = FLASH_VOLTAGE_RANGE_3,
+    };
+    uint32_t bad;
+    int r = -1;
+    HAL_FLASH_Unlock();
+    if (HAL_FLASHEx_Erase(&erase, &bad) == HAL_OK) {
+        r = 0;
+        for (size_t i = 0; i < size && r == 0; i += 4) {
+            uint32_t w;
+            memcpy(&w, data + i, 4);
+            if (HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD, STORE_FLASH_ADDR + i, w) != HAL_OK)
+                r = -1;
+        }
+    }
+    HAL_FLASH_Lock();
+    return r;
+}
+
 
 uint32_t dwt_cycles(void) {
     return DWT->CYCCNT;
@@ -218,6 +255,7 @@ int main(void)
     synth_benchmark(dwt_cycles);
 #endif
     synth_init();
+    store_init();
 
     // Start I2S DMA transmission using full buffer size
     HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t*) i2s_dma_buffer, I2S_DMA_BUFFER_SIZE);

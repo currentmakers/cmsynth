@@ -53,6 +53,7 @@ add_executable(cmsynth
     ${CMSYNTH_SRC}/midi.c
     ${CMSYNTH_SRC}/dx7.c
     ${CMSYNTH_SRC}/fm.c
+    ${CMSYNTH_SRC}/store.c
 )
 
 target_include_directories(cmsynth PRIVATE
@@ -84,6 +85,7 @@ target_link_libraries(cmsynth
     hardware_pio
     hardware_clocks
     hardware_uart
+    hardware_flash
     tinyusb_device
 )
 

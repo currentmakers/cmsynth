@@ -19,6 +19,7 @@
 #include "params.h"
 #include "midi.h"
 #include "dx7.h"
+#include "store.h"
 
 // Log received MIDI messages on the UART (blocking printf, can cause audio dropouts)
 #ifndef MIDI_LOG
@@ -56,7 +57,7 @@ static uint8_t mod_wheel_msb[SYNTH_CHANNELS];
 //  - parameter change (F0 43 1n 0g pp vv F7): DX7 voice parameter
 //    g * 128 + pp of channel n+1 set to vv (DX7 units)
 //  - program change p on a channel with the FM engine loads bank voice
-//    p % 32 (ignored until a bank has arrived)
+//    p % 32 once a bank has arrived, otherwise patch slot p (store.h)
 // Messages with a wrong checksum are dropped, longer ones are ignored.
 static uint8_t sysex_buf[DX7_BANK_SYX_LEN];
 static size_t sysex_len;
@@ -73,6 +74,14 @@ static void midi_load_bank_voice(uint8_t channel, uint8_t program) {
 
 static void midi_sysex_done(void) {
     const uint8_t *s = sysex_buf;
+    // cmsynth patch store (non-commercial ID 7D): F0 7D 01|02 <channel> <slot> F7
+    if (sysex_len == 6 && s[1] == 0x7D && (s[2] == 1 || s[2] == 2)) {
+        int r = s[2] == 1 ? store_save(s[3], s[4]) : store_load(s[3], s[4]);
+        LOG("Ch %2d %s slot %d: %s\n", s[3] + 1, s[2] == 1 ? "save to" : "load from", s[4] + 1,
+            r == 0 ? "ok" : "failed");
+        (void) r;
+        return;
+    }
     if (sysex_len == 7 && s[1] == 0x43 && (s[2] & 0xF0) == 0x10 && (s[3] & 0x7C) == 0) {
         uint8_t channel = s[2] & 0x0F;
         int num = (s[3] << 7) | s[4];
@@ -197,8 +206,11 @@ void midi_handle_message(uint8_t status, uint8_t data1, uint8_t data2) {
         break;
 
     case MIDI_PROGRAM_CHANGE:
+        // A bank voice on an FM channel once a DX7 bank has arrived, else a stored slot
         if (dx7_bank_valid && synth_get_patch(channel)->engine == ENGINE_FM)
             midi_load_bank_voice(channel, data1);
+        else if (store_load(channel, data1) == 0)
+            LOG("Ch %2d Program %d: slot loaded\n", channel + 1, data1);
         else
             LOG("Ch %2d Program %d (ignored)\n", channel + 1, data1);
         break;

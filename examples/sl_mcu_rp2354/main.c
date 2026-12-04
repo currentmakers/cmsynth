@@ -31,6 +31,7 @@
 
 #include "hardware/clocks.h"
 #include "hardware/dma.h"
+#include "hardware/flash.h"
 #include "hardware/gpio.h"
 #include "hardware/irq.h"
 #include "hardware/pio.h"
@@ -46,6 +47,7 @@
 #include "tusb.h"
 
 #include "synth.h"
+#include "store.h"
 
 #include "i2s.pio.h"
 
@@ -71,6 +73,24 @@ static uint32_t i2s_dma_buffer[2 * I2S_DMA_BUFFER_FRAMES];
 
 static int16_t *volatile dma_buffer_to_fill = NULL;
 static volatile uint32_t dma_overruns = 0; // Half buffers the main loop did not fill in time
+
+// Patch store (store.h) at the end of the flash. Everything runs from SRAM
+// and core 1 waits in the FIFO between blocks, so only core 0's interrupts
+// need to be off while the flash is busy. Silence instead of a looping block.
+#define STORE_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - STORE_SIZE)
+
+const uint8_t* store_flash_area(void) {
+    return (const uint8_t*) (XIP_BASE + STORE_FLASH_OFFSET);
+}
+
+int store_flash_write(const uint8_t *data, size_t size) {
+    memset(i2s_dma_buffer, 0, sizeof(i2s_dma_buffer));
+    uint32_t irq = save_and_disable_interrupts();
+    flash_range_erase(STORE_FLASH_OFFSET, STORE_SIZE);
+    flash_range_program(STORE_FLASH_OFFSET, data, size);
+    restore_interrupts(irq);
+    return 0;
+}
 
 // Volatile variable to mimic STM32's uwTick
 static volatile uint32_t systick = 0;
@@ -330,6 +350,7 @@ int main(void) {
     synth_benchmark(cycle_counter);
 #endif
     synth_init();
+    store_init();
 
     core1_start();
 
