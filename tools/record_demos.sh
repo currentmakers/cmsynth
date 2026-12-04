@@ -4,12 +4,14 @@
 # Usage: tools/record_demos.sh [demo ...]     (default: bass pad lead multi)
 #
 # For every demo: reset the board over SWD (back to the default patches), play
-# the sequence with demos.py while recording the line input, check for clipping,
+# the sequence with demos.py (or midi/<demo>.mid with aplaymidi) while recording the line input, check for clipping,
 # trim silence, normalise to -1 dBFS and write samples/<demo>.mp3.
 #
 # Environment:
 #   SOURCE      PulseAudio/PipeWire source to record (default: first analog input)
-#   PROGRAMMER  STM32_Programmer_CLI used for the reset (set to "" to skip the reset)
+#   PROGRAMMER  STM32_Programmer_CLI used for the reset (set to "" to skip the reset,
+#               e.g. on the RP2354, which the demo MIDI files set up completely)
+#   MIDI_PORT   aplaymidi port for MIDI file demos (default cmsynth)
 #   KEEP_WAV=1  also keep samples/<demo>.wav
 
 set -e
@@ -32,7 +34,10 @@ for demo in $DEMOS; do
     parecord -d "$SOURCE" --rate=48000 --channels=2 --format=s16le --file-format=wav "$TMP/$demo.wav" &
     rec=$!
     sleep 1.5
-    python3 "$TOOLS/demos.py" "$demo"
+    case $demo in
+        bass|pad|lead|multi) python3 "$TOOLS/demos.py" "$demo" ;;
+        *) aplaymidi -p "${MIDI_PORT:-cmsynth}" "$TOOLS/../midi/$demo.mid" ;;
+    esac
     sleep 3     # Release tails
     kill -INT $rec
     wait $rec 2>/dev/null || true

@@ -12,6 +12,7 @@ its own sound no matter what the synth was doing before.
 | `multi.mid` | 1, 2, 3 | Bass, pad (left) and resonant pluck arpeggio (right) at once |
 | `popcorn2.mid` | 1-8, 10-14 | Popcorn, converted from an LMMS project with `tools/lmms2mid.py` (2:34) |
 | `popcorn2-fm.mid` | 1-8, 10-14 | The same Popcorn with the melodic channels on the FM engine: an extra track sends DX7 single voice dumps of six ROM1A voices (lead SYN-LEAD 1, bass BASS 1, E.PIANO 1, STRINGS 1, MARIMBA, VIBE 1), the drums stay subtractive (2:34) |
+| `thomasso-axefromthe80s-fm.mid` | 1-4, 10-14 | Axe From The 80s (below) on the FM engine with the DX7's own 80s sounds: BASS 1 for the slap bass, SYN-LEAD 1 doubled an octave down on BRASS 1, STRINGS 1, the drums subtractive (3:54) |
 | `canon.mid` | 1-6 | Pachelbel's Canon in D: three violins in canon (left, right, centre) over the cello, with a spinet and a theorbo as continuo, converted from LMMS (5:39) |
 | `bach-air.mid` | 1-14 | Bach's Air (BWV 1068), a grand orchestral arrangement made with `tools/make_air.py` (3:49) |
 | `drum-solo.mid` | 1-14 | A drum solo on the drum kit below, made with `tools/make_drum_solo.py` (1:47) |
@@ -186,6 +187,7 @@ by cmsynth patches.
 | `oglsdl-pptrip.mid` | [PpTrip](https://lmms.io/lsp/index.php?action=show&file=1156) | Oglsdl | [Artistic 2.0](https://opensource.org/licenses/Artistic-2.0) | 2:16 |
 | `socceroos-progress.mid` | [Progress](https://lmms.io/lsp/index.php?action=show&file=1516) | Socceroos | [Artistic 2.0](https://opensource.org/licenses/Artistic-2.0) | 3:51 |
 | `esoxlb-cpu.mid` | [CPU](https://lmms.io/lsp/index.php?action=show&file=723) | E.SoX (lowbudget) | [Artistic 2.0](https://opensource.org/licenses/Artistic-2.0) | 3:46 |
+| `thomasso-axefromthe80s.mid` | Axe From The 80s | Thomasso | [Artistic 2.0](https://opensource.org/licenses/Artistic-2.0) | 3:54 (recorded as the FM version, `thomasso-axefromthe80s-fm`) |
 
 These files keep their original licences, not the MIT licence of the rest of
 the repository. When you publish a recording, credit the author and the
@@ -198,6 +200,24 @@ lot of notes are stolen. They are meant for the RP2354 with 32 voices.
 Recordings from the RP2354's line out are in [../samples](../samples) under
 the same names (`samples/skiessi-onion.mp3` and so on), with the same
 licences.
+
+### FM versions
+
+`tools/make_fm.py` makes the FM versions (`popcorn2-fm.mid`,
+`thomasso-axefromthe80s-fm.mid`) from the subtractive files: it keeps the
+song and adds a track that sends a DX7 single voice dump from Yamaha's ROM1A
+bank and CC 3 to each FM channel. The bank isn't in git; put it in
+`syx/rom1a.syx` (from yamahablackboxes.com) to regenerate them:
+
+    tools/make_fm.py                    # all FM songs
+    tools/make_fm.py --list             # the voices in the bank
+
+The mix is set per channel in the script (a gain on the song's CC 7, a
+velocity offset, transposition, layers that double a part on another
+channel). It was set by rendering every channel on its own with
+`tools/render` and comparing loudness (`make_fm.py --solo CH song`): the DX7
+voices come out much louder than the subtractive drums, so the drums are
+brought up 6-16 dB and the loudest voices down a little.
 
 ## Playing them
 
